@@ -10,9 +10,9 @@ scrum, reads the CR-360 AI API and prepares the day's "Points to Discuss".
    network secret for the app's host, sent in the `X-Client-Secret` header
    with no prefix. The proxy then adds it to every call to that host, and
    the prompt only carries the (non-secret) client id `claude-scrum`.
-2. **Host.** Replace `https://YOUR-APP-DOMAIN` below with the production
-   address you open in the browser (not a per-deployment `…-xxxx.vercel.app`
-   preview link).
+2. **Host.** Production is `https://kpisavvy.vercel.app`; the network
+   secret is saved for that host only. The cloud environment for the task
+   is "CR-360 scrum automation" (personal).
 3. **Schedule.** Weekdays, 08:43 IST (`CRON_TZ=Asia/Kolkata 43 8 * * 1-5`),
    a fresh session each run, so the points are ready by 9:00.
 4. **Write mode.** While `claude-scrum` is `log_only`, the points are
@@ -29,7 +29,7 @@ scrum by reading the CR-360 AI API, then saving new points through it.
 Work alone; nobody will answer questions during this run.
 
 API
-- Base URL: https://YOUR-APP-DOMAIN
+- Base URL: https://kpisavvy.vercel.app
 - Send on every call:  X-Client-Id: claude-scrum   and   Accept: application/json
   (Content-Type: application/json on POST).
 - The client secret (X-Client-Secret) is added automatically by the
