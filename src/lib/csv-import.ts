@@ -215,11 +215,17 @@ const importCrRows = createServerFn({ method: "POST" })
       else inserted++;
     }
 
+    // Writes go through the audited client so cr_field_history tags every
+    // change this import makes as change_source = 'csv_import' (filterable,
+    // and purgeable after 90 days — see the cr_field_history migration).
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const importDb = await auditedAdminClient(userName, "csv_import");
+
     // Upsert in chunks
     const chunkSize = 200;
     for (let i = 0; i < upsertRows.length; i += chunkSize) {
       const chunk = upsertRows.slice(i, i + chunkSize);
-      const { error } = await supabaseAdmin
+      const { error } = await importDb
         .from("crs")
         .upsert(chunk, { onConflict: "cr_number" });
       if (error) errors.push(error.message);
@@ -229,7 +235,7 @@ const importCrRows = createServerFn({ method: "POST" })
     // already existed via the upsert above, so this only ever updates.
     for (let i = 0; i < titleUpdates.length; i += chunkSize) {
       const chunk = titleUpdates.slice(i, i + chunkSize);
-      const { error } = await supabaseAdmin
+      const { error } = await importDb
         .from("crs")
         .upsert(chunk, { onConflict: "cr_number" });
       if (error) errors.push(error.message);
@@ -242,7 +248,7 @@ const importCrRows = createServerFn({ method: "POST" })
     // in defect-import.ts.
     const importedCrNumbers = upsertRows.map((r) => r.cr_number as string);
     if (importedCrNumbers.length > 0) {
-      await syncDeploymentStagesForCrs(supabaseAdmin, importedCrNumbers, userName);
+      await syncDeploymentStagesForCrs(importDb, importedCrNumbers, userName);
     }
 
     return { totalRows: rows.length, inserted, updated, skipped, errors };

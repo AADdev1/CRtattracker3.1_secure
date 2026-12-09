@@ -22,6 +22,10 @@ export const FEATURES = {
   // Release 4 — KPI Configuration, Defect Status Mapping, Security
   // Report, User Management.
   administration: true,
+  // AI Scrum Automation — Scrum page (notes, agenda, reminders, actions
+  // taken). The /api/v1/* AI endpoints are governed separately by
+  // api_clients (no client row = no access).
+  scrum: true,
 } as const;
 
 export type FeatureName = Exclude<keyof typeof FEATURES, "release1">;

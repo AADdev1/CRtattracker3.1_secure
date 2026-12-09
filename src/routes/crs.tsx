@@ -125,7 +125,7 @@ function CrRepository() {
     mutationFn: async ({ crNumber, code }: { crNumber: string; code: string }) => {
       const s = (wfStatuses.data ?? []).find((w) => w.code === code);
       if (!s) throw new Error("Unknown status");
-      await updateCrWorkflowStatus({ data: { crNumber, dbColumn: s.db_column, label: s.label } });
+      await updateCrWorkflowStatus({ data: { crNumber, code: s.code } });
       await recalculateForCr({ data: crNumber });
     },
     onSuccess: () => {
@@ -634,8 +634,11 @@ function CrRepository() {
                             size="sm"
                             onClick={() => {
                               setEditing({ crNumber: c.cr_number, current: c.workflow_status });
+                              // Stored values are the code form; older rows may
+                              // still hold the label, so match either.
                               const match = (wfStatuses.data ?? []).find(
-                                (w) => w.label === c.workflow_status,
+                                (w) =>
+                                  w.code === c.workflow_status || w.label === c.workflow_status,
                               );
                               setNewStatusCode(match?.code ?? "");
                             }}

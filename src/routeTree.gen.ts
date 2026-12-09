@@ -20,6 +20,7 @@ import { Route as DefectStatusesRouteImport } from './routes/defect-statuses'
 import { Route as DeploymentPlanningRouteImport } from './routes/deployment-planning'
 import { Route as KpisRouteImport } from './routes/kpis'
 import { Route as PlannerCalendarRouteImport } from './routes/planner-calendar'
+import { Route as ScrumRouteImport } from './routes/scrum'
 import { Route as SecurityReportRouteImport } from './routes/security-report'
 import { Route as TatLogicRouteImport } from './routes/tat-logic'
 import { Route as TestCaseApprovalRouteImport } from './routes/test-case-approval'
@@ -32,6 +33,13 @@ import { Route as ApiActiveCrsRouteImport } from './routes/api.active-crs'
 import { Route as CrsCrNumberRouteImport } from './routes/crs.$crNumber'
 import { Route as TestCaseReviewCrNumberRouteImport } from './routes/test-case-review.$crNumber'
 import { Route as ApiAuthTokenRouteImport } from './routes/api.auth.token'
+import { Route as ApiV1CrsRouteImport } from './routes/api.v1.crs'
+import { Route as ApiV1RemindersRouteImport } from './routes/api.v1.reminders'
+import { Route as ApiV1CrsUpdateRouteImport } from './routes/api.v1.crs_.update'
+import { Route as ApiV1ScrumAgendaRouteImport } from './routes/api.v1.scrum.agenda'
+import { Route as ApiV1ScrumNotesRouteImport } from './routes/api.v1.scrum.notes'
+import { Route as ApiV1ScrumPendingRouteImport } from './routes/api.v1.scrum.pending'
+import { Route as ApiV1ScrumPointsRouteImport } from './routes/api.v1.scrum.points'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -86,6 +94,11 @@ const KpisRoute = KpisRouteImport.update({
 const PlannerCalendarRoute = PlannerCalendarRouteImport.update({
   id: '/planner-calendar',
   path: '/planner-calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScrumRoute = ScrumRouteImport.update({
+  id: '/scrum',
+  path: '/scrum',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SecurityReportRoute = SecurityReportRouteImport.update({
@@ -148,6 +161,41 @@ const ApiAuthTokenRoute = ApiAuthTokenRouteImport.update({
   path: '/api/auth/token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1CrsRoute = ApiV1CrsRouteImport.update({
+  id: '/api/v1/crs',
+  path: '/api/v1/crs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1RemindersRoute = ApiV1RemindersRouteImport.update({
+  id: '/api/v1/reminders',
+  path: '/api/v1/reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1CrsUpdateRoute = ApiV1CrsUpdateRouteImport.update({
+  id: '/api/v1/crs_/update',
+  path: '/api/v1/crs/update',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ScrumAgendaRoute = ApiV1ScrumAgendaRouteImport.update({
+  id: '/api/v1/scrum/agenda',
+  path: '/api/v1/scrum/agenda',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ScrumNotesRoute = ApiV1ScrumNotesRouteImport.update({
+  id: '/api/v1/scrum/notes',
+  path: '/api/v1/scrum/notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ScrumPendingRoute = ApiV1ScrumPendingRouteImport.update({
+  id: '/api/v1/scrum/pending',
+  path: '/api/v1/scrum/pending',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ScrumPointsRoute = ApiV1ScrumPointsRouteImport.update({
+  id: '/api/v1/scrum/points',
+  path: '/api/v1/scrum/points',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -161,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
   '/test-case-approval': typeof TestCaseApprovalRoute
@@ -173,6 +222,13 @@ export interface FileRoutesByFullPath {
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
+  '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/reminders': typeof ApiV1RemindersRoute
+  '/api/v1/crs/update': typeof ApiV1CrsUpdateRoute
+  '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
+  '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
+  '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
+  '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -186,6 +242,7 @@ export interface FileRoutesByTo {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
   '/test-case-approval': typeof TestCaseApprovalRoute
@@ -198,6 +255,13 @@ export interface FileRoutesByTo {
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
+  '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/reminders': typeof ApiV1RemindersRoute
+  '/api/v1/crs/update': typeof ApiV1CrsUpdateRoute
+  '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
+  '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
+  '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
+  '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -212,6 +276,7 @@ export interface FileRoutesById {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
   '/test-case-approval': typeof TestCaseApprovalRoute
@@ -224,6 +289,13 @@ export interface FileRoutesById {
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
+  '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/reminders': typeof ApiV1RemindersRoute
+  '/api/v1/crs_/update': typeof ApiV1CrsUpdateRoute
+  '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
+  '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
+  '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
+  '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -239,6 +311,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/scrum'
     | '/security-report'
     | '/tat-logic'
     | '/test-case-approval'
@@ -251,6 +324,13 @@ export interface FileRouteTypes {
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
+    | '/api/v1/crs'
+    | '/api/v1/reminders'
+    | '/api/v1/crs/update'
+    | '/api/v1/scrum/agenda'
+    | '/api/v1/scrum/notes'
+    | '/api/v1/scrum/pending'
+    | '/api/v1/scrum/points'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -264,6 +344,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/scrum'
     | '/security-report'
     | '/tat-logic'
     | '/test-case-approval'
@@ -276,6 +357,13 @@ export interface FileRouteTypes {
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
+    | '/api/v1/crs'
+    | '/api/v1/reminders'
+    | '/api/v1/crs/update'
+    | '/api/v1/scrum/agenda'
+    | '/api/v1/scrum/notes'
+    | '/api/v1/scrum/pending'
+    | '/api/v1/scrum/points'
   id:
     | '__root__'
     | '/'
@@ -289,6 +377,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/scrum'
     | '/security-report'
     | '/tat-logic'
     | '/test-case-approval'
@@ -301,6 +390,13 @@ export interface FileRouteTypes {
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
+    | '/api/v1/crs'
+    | '/api/v1/reminders'
+    | '/api/v1/crs_/update'
+    | '/api/v1/scrum/agenda'
+    | '/api/v1/scrum/notes'
+    | '/api/v1/scrum/pending'
+    | '/api/v1/scrum/points'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -315,6 +411,7 @@ export interface RootRouteChildren {
   DeploymentPlanningRoute: typeof DeploymentPlanningRoute
   KpisRoute: typeof KpisRoute
   PlannerCalendarRoute: typeof PlannerCalendarRoute
+  ScrumRoute: typeof ScrumRoute
   SecurityReportRoute: typeof SecurityReportRoute
   TatLogicRoute: typeof TatLogicRoute
   TestCaseApprovalRoute: typeof TestCaseApprovalRoute
@@ -326,6 +423,13 @@ export interface RootRouteChildren {
   ApiActiveCrsRoute: typeof ApiActiveCrsRoute
   TestCaseReviewCrNumberRoute: typeof TestCaseReviewCrNumberRoute
   ApiAuthTokenRoute: typeof ApiAuthTokenRoute
+  ApiV1CrsRoute: typeof ApiV1CrsRoute
+  ApiV1RemindersRoute: typeof ApiV1RemindersRoute
+  ApiV1CrsUpdateRoute: typeof ApiV1CrsUpdateRoute
+  ApiV1ScrumAgendaRoute: typeof ApiV1ScrumAgendaRoute
+  ApiV1ScrumNotesRoute: typeof ApiV1ScrumNotesRoute
+  ApiV1ScrumPendingRoute: typeof ApiV1ScrumPendingRoute
+  ApiV1ScrumPointsRoute: typeof ApiV1ScrumPointsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -405,6 +509,13 @@ declare module '@tanstack/react-router' {
       path: '/planner-calendar'
       fullPath: '/planner-calendar'
       preLoaderRoute: typeof PlannerCalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scrum': {
+      id: '/scrum'
+      path: '/scrum'
+      fullPath: '/scrum'
+      preLoaderRoute: typeof ScrumRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/security-report': {
@@ -491,6 +602,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/crs': {
+      id: '/api/v1/crs'
+      path: '/api/v1/crs'
+      fullPath: '/api/v1/crs'
+      preLoaderRoute: typeof ApiV1CrsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/reminders': {
+      id: '/api/v1/reminders'
+      path: '/api/v1/reminders'
+      fullPath: '/api/v1/reminders'
+      preLoaderRoute: typeof ApiV1RemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/crs_/update': {
+      id: '/api/v1/crs_/update'
+      path: '/api/v1/crs/update'
+      fullPath: '/api/v1/crs/update'
+      preLoaderRoute: typeof ApiV1CrsUpdateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/scrum/agenda': {
+      id: '/api/v1/scrum/agenda'
+      path: '/api/v1/scrum/agenda'
+      fullPath: '/api/v1/scrum/agenda'
+      preLoaderRoute: typeof ApiV1ScrumAgendaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/scrum/notes': {
+      id: '/api/v1/scrum/notes'
+      path: '/api/v1/scrum/notes'
+      fullPath: '/api/v1/scrum/notes'
+      preLoaderRoute: typeof ApiV1ScrumNotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/scrum/pending': {
+      id: '/api/v1/scrum/pending'
+      path: '/api/v1/scrum/pending'
+      fullPath: '/api/v1/scrum/pending'
+      preLoaderRoute: typeof ApiV1ScrumPendingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/scrum/points': {
+      id: '/api/v1/scrum/points'
+      path: '/api/v1/scrum/points'
+      fullPath: '/api/v1/scrum/points'
+      preLoaderRoute: typeof ApiV1ScrumPointsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -516,6 +676,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeploymentPlanningRoute: DeploymentPlanningRoute,
   KpisRoute: KpisRoute,
   PlannerCalendarRoute: PlannerCalendarRoute,
+  ScrumRoute: ScrumRoute,
   SecurityReportRoute: SecurityReportRoute,
   TatLogicRoute: TatLogicRoute,
   TestCaseApprovalRoute: TestCaseApprovalRoute,
@@ -527,6 +688,13 @@ const rootRouteChildren: RootRouteChildren = {
   ApiActiveCrsRoute: ApiActiveCrsRoute,
   TestCaseReviewCrNumberRoute: TestCaseReviewCrNumberRoute,
   ApiAuthTokenRoute: ApiAuthTokenRoute,
+  ApiV1CrsRoute: ApiV1CrsRoute,
+  ApiV1RemindersRoute: ApiV1RemindersRoute,
+  ApiV1CrsUpdateRoute: ApiV1CrsUpdateRoute,
+  ApiV1ScrumAgendaRoute: ApiV1ScrumAgendaRoute,
+  ApiV1ScrumNotesRoute: ApiV1ScrumNotesRoute,
+  ApiV1ScrumPendingRoute: ApiV1ScrumPendingRoute,
+  ApiV1ScrumPointsRoute: ApiV1ScrumPointsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

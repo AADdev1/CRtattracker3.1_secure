@@ -73,7 +73,9 @@ export const updateCrSizeAndNotes = createServerFn({ method: "POST" })
     const payload: Record<string, unknown> = {};
     if (data.cr_size !== undefined) payload.cr_size = data.cr_size;
     if (data.manual_notes !== undefined) payload.manual_notes = data.manual_notes;
-    const { error } = await supabaseAdmin
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
+    const { error } = await db
       .from("crs")
       .update(payload as never)
       .eq("cr_number", data.crNumber);
@@ -102,7 +104,9 @@ export const bulkUpdateCrSize = createServerFn({ method: "POST" })
       }
     }
 
-    const { error } = await supabaseAdmin
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
+    const { error } = await db
       .from("crs")
       .update({ cr_size: data.cr_size } as never)
       .in("cr_number", data.crNumbers);
@@ -131,7 +135,9 @@ export const bulkDropCrs = createServerFn({ method: "POST" })
       }
     }
 
-    const { error } = await supabaseAdmin
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
+    const { error } = await db
       .from("crs")
       .update({ is_dropped: true } as never)
       .in("cr_number", data.crNumbers);
@@ -140,29 +146,33 @@ export const bulkDropCrs = createServerFn({ method: "POST" })
   });
 
 export const updateCrWorkflowStatus = createServerFn({ method: "POST" })
-  .validator(validated(z.object({ crNumber: text, dbColumn: text, label: text })))
+  .validator(validated(z.object({ crNumber: text, code: text })))
   .handler(async ({ data }) => {
-    await assertCrEditAccess();
+    const { userName } = await assertCrEditAccess();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // dbColumn drives a dynamic update key below — constrain it to a real,
-    // known workflow-status column first so a caller can't aim the write
-    // at an arbitrary crs column (e.g. "ba", "title").
+    // The status is looked up by its code, and the code form is what gets
+    // stored — the same form the CSV import writes, so crs.workflow_status
+    // has one format (see migration 20261209000000_workflow_status_code_form).
+    // db_column comes from the lookup row, never from the caller, so the
+    // dynamic key below can only ever be a real workflow-status column.
     const { data: statusRow, error: statusErr } = await supabaseAdmin
       .from("workflow_statuses")
-      .select("db_column")
-      .eq("db_column", data.dbColumn)
+      .select("code, db_column")
+      .eq("code", data.code)
       .maybeSingle();
     if (statusErr) throw new Error(statusErr.message);
-    if (!statusRow) throw new Error("Invalid workflow status column");
+    if (!statusRow) throw new Error("Invalid workflow status");
 
     const nowIso = new Date().toISOString();
     const payload: Record<string, unknown> = {
-      workflow_status: data.label,
+      workflow_status: statusRow.code,
       date_modified: nowIso,
-      [data.dbColumn]: nowIso,
+      [statusRow.db_column]: nowIso,
     };
-    const { error } = await supabaseAdmin
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
+    const { error } = await db
       .from("crs")
       .update(payload as never)
       .eq("cr_number", data.crNumber);

@@ -1,0 +1,146 @@
+# AI Scrum Automation — API and setup
+
+Implements the "CR-360 AI Scrum Automation — History Triggers & API Spec".
+Everything here is on branch `claude/ai-scrum-automation`.
+
+## 1. Setup
+
+1. **Run the migrations** (in order) in Supabase:
+   - `20261209000000_workflow_status_code_form.sql` converts label-form statuses (`12 BRD Signed Off`) to the code form (`12_BRD Signed Off`). It runs before the history trigger exists, so the conversion is not logged as history.
+   - `20261209010000_cr_field_history.sql` adds the history table and the trigger on `crs`, `cr_planner` and `deployment_schedule`.
+   - `20261209020000_ai_api_clients_and_log.sql` adds `api_clients` and `ai_api_log`.
+   - `20261209030000_holidays.sql` adds the `holidays` table, seeded with the 2026 dates. **Add the 2027 dates before plans reach 2027.**
+   - `20261209040000_scrum.sql` adds `scrum_sessions`, `scrum_points` and `scrum_settings` (the thresholds).
+   - `20261209050000_ai_apply_cr_updates.sql` adds the function that applies one update batch in a single transaction.
+2. **Create the AI client.** Run:
+   ```bash
+   node scripts/create-api-client.mjs --client-id ai-scrum-bot --apps RAS --with-token
+   ```
+   Run the SQL it prints. Store the secret and token it shows (shown once) in the AI service's secret store.
+3. The client starts in **`log_only`**: the update API validates and logs every call but changes nothing. After the review week, switch it on:
+   ```sql
+   update public.api_clients set write_mode = 'live' where client_id = 'ai-scrum-bot';
+   ```
+4. **Rotate credentials** without changing the client id:
+   - Token: `--rotate-token`
+   - Secret: `--rotate-secret`
+
+## 2. Authentication
+
+Every `/api/v1/*` call needs these headers:
+
+```
+X-Client-Id:     ai-scrum-bot
+X-Client-Secret: <secret>
+X-Access-Token:  <token>        # only required when a token is configured for the client
+Accept:          application/json
+```
+
+- These credentials are separate from human logins, so the single-session rule never signs anyone out.
+- Secrets are stored as PBKDF2 hashes and tokens as SHA-256 hashes.
+- After 10 failed attempts in 15 minutes, that client id gets `429`.
+- A client only sees and changes CRs in its `allowed_applications`. An out-of-scope CR is reported as "not found".
+
+Every call is written to `ai_api_log`: fetch calls, writes, rejections and auth failures. Secret and token headers are stored as `[REDACTED]`.
+
+## 3. Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/crs?cr_numbers=12345,12890` | Current state of specific CRs. A `CR` prefix is accepted. |
+| GET | `/api/v1/crs?application=RAS&open_only=true` | Every (open) CR of an application |
+| GET | `/api/v1/scrum/notes?date=YYYY-MM-DD` | That day's notes. An empty day returns `200` with `notes_lines: []` |
+| GET | `/api/v1/scrum/agenda?bucket=all\|dev\|itpm\|tester` | Open points by bucket (the 10:30 agenda). Also at `/api/v1/scrum/pending` |
+| GET | `/api/v1/reminders?state=all\|overdue\|due_today\|upcoming` | Milestone reminders |
+| POST | `/api/v1/crs/update` | Batch CR updates, all-or-nothing |
+| POST | `/api/v1/scrum/points` | Open and close points, mark the session processed |
+
+### CR state
+
+Each CR in the response carries the spec'd fields plus:
+
+- `workflow_status`: always the code form. `workflow_status_label` is also returned.
+- `planner`: includes `uat_sign_off_date` and `final_cr_observation_date`.
+- `last_update`, `current_remark`, and `recent_remarks`: the last 3 from `cr_updates` and `cr_planner_remarks`, newest first.
+- `days_since_last_remark` and `days_in_current_status`.
+- `signals: { stuck, slipping, silent }`, using the thresholds in `scrum_settings`.
+
+### Update payload
+
+```json
+{
+  "source": "ai",
+  "changed_by": "ai-scrum-bot",
+  "scrum_date": "2026-12-09",
+  "idempotency_key": "2026-12-09:<hash of notes>",
+  "updates": [
+    { "cr_number": "12345",
+      "fields": { "workflow_status": "20_Released for UAT", "dev_end_date": "2026-12-08" },
+      "remarks": "Dev completed a day late" }
+  ]
+}
+```
+
+- **Payload rules:**
+  - `changed_by` must equal the client id.
+  - `remarks` is required on every update and is written to `cr_updates`.
+  - An update with no `fields` is allowed; it just records the remark.
+- **Allowed fields.** Anything else gives `UNKNOWN_FIELD`, with a suggestion.
+  - Status fields: `workflow_status`, `cr_size`, `is_dropped`, `deployment_stage`, `deployment_date`.
+  - Planner fields: `dev_resource`, `dev_start_date`, `dev_end_date`, `sit_start_date`, `sit_end_date` (= `uat_date`; both names accepted), `uat_sign_off_date`, `final_cr_observation_date`, `prod_date`, `planner_remarks`.
+  - CSV-sourced fields: `title`, `application`, `department`, `lob`, `product`, `ba`, `itpm`, `severity`, the BRD and UAT sign-off dates, the planned dates and `expected_go_live_date`.
+- **Effort recalculation:**
+  - Setting an end date rewrites the effort (the start date counts as day 1; weekends and holidays are skipped).
+  - Moving only the start date keeps the effort and moves the end date.
+  - An end date with no start date is rejected.
+- **Validation:**
+  - Date order: dev start ≤ dev end ≤ SIT start ≤ SIT end ≤ prod.
+  - Dates must fall within 90 days ahead and 30 days back.
+  - No backwards moves out of 28/29.
+  - No drop statuses, and no `is_dropped: true`.
+  - Nothing at all on a dropped CR.
+  - The CR must have a BA or ITPM.
+  - Only the four manual deployment stages are accepted.
+  - `deployment_date` and `prod_date` must be Planned deployment dates for the CR's application.
+  - Text limits: remarks ≤ 2000 characters, other text ≤ 500.
+  - At most 50 CRs per call, and 5 accepted calls per day by default.
+- **Responses:**
+  - `200 {status:"applied", applied, history_rows_written, changes}`
+  - `200 {status:"log_only", would_apply, changes}`
+  - `422 {status:"rejected", applied:0, errors:[{cr_number, field, value, code, message}]}`
+  - `409` if a CR changed between the read and the write.
+  - `429` when the daily cap is reached.
+- **Idempotency:**
+  - Resending an accepted batch's key returns the first result with `idempotent_replay: true`.
+  - Rejected batches are not replayed, so a corrected retry with the same key goes through.
+
+### Points payload
+
+```json
+{ "source": "ai", "changed_by": "ai-scrum-bot", "scrum_date": "2026-12-09",
+  "open":  [ { "cr_number": "12345", "bucket": "dev", "point_text": "Share unit test results", "owner": "R1" } ],
+  "close": [ { "id": "<point id from the agenda>" } ],
+  "mark_processed": true }
+```
+
+## 4. History
+
+`cr_field_history` gets one row per changed field. Each row records:
+
+- `changed_by`
+- `change_source`: `ai`, `manual`, `csv_import`, `system` or `unknown`
+- `scrum_date`, and `request_id` (which matches the row in `ai_api_log`)
+
+Where the values come from:
+
+- **AI writes** set them inside `ai_apply_cr_updates`.
+- **App writes** send `x-cr360-changed-by` / `x-cr360-change-source` headers through `src/lib/audited-db.server.ts`. This covers the status dialog, CR size/notes/drop, CR Planner and CSV import.
+- **Deployment module writes** are not converted yet and show up as `unknown`.
+
+## 5. Scrum page (`/scrum`)
+
+- **Calendar:** days with a scrum are underlined.
+- **Day view:** Reminders (today only), Agenda by bucket, Notes, Actions taken (the history filtered on that scrum date), and Carried forward.
+- **Notes** can be edited only on the day itself.
+- **Delay reasons** are written to `cr_updates` as `[Scrum YYYY-MM-DD] …`. They do not clear the reminder; only a date change or a status move does.
+- **Who can do what:** PMO, ITPM and BA can write; Admin can view; Testers do not see the page.

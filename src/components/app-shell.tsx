@@ -21,6 +21,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   KeyRound,
+  MessagesSquare,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,10 @@ const nav = [
   // in crs-admin.functions.ts).
   { to: "/cr-sizes", label: "CR Size Management", icon: Ruler, requiresCrEditAccess: true },
   { to: "/cr-allocation", label: "CR Allocation", icon: UserPlus, requiresAllocationAccess: true },
+  // Scrum page (AI Scrum Automation) — every role-holder can view; PMO,
+  // ITPM and BA can write (enforced server-side in scrum.functions.ts).
+  // Hidden for Testers like the other CR-management screens.
+  { to: "/scrum", label: "Scrum", icon: MessagesSquare, hiddenForTester: true, feature: "scrum" },
   // Deployment Management (Phase 4) — PMO/ITPM/BA manage schedules and
   // assignments; Admin sees the same screens read-only (can't create/
   // assign/update-stage, enforced server-side in deployment.functions.ts).

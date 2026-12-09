@@ -7,6 +7,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSessionUser, assertHasRoleOrAdmin } from "@/lib/gate.functions";
 import { text, validated } from "@/lib/validation";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 
 export type CrSize = "Small" | "Medium" | "Large";
 export type KpiStatusValue = "pending" | "not_started" | "green" | "amber" | "red";
@@ -360,6 +362,19 @@ export const recalculateForCr = createServerFn({ method: "POST" })
   .handler(async ({ data: crNumber }): Promise<void> => {
     assertHasRoleOrAdmin(await requireSessionUser());
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await recalculateKpisForCr(supabaseAdmin, crNumber);
+  });
+
+/**
+ * The work behind recalculateForCr, without the session check — for
+ * server-side callers that have already authorised the request some other
+ * way (the AI update API, which authenticates with client credentials).
+ */
+export async function recalculateKpisForCr(
+  supabaseAdmin: SupabaseClient<Database>,
+  crNumber: string,
+): Promise<void> {
+  {
     const [{ data: statuses }, { data: kpis }, { data: cr }, { data: excl }] = await Promise.all([
       supabaseAdmin.from("workflow_statuses").select("*").order("sort_order"),
       supabaseAdmin.from("kpis").select("*").eq("is_active", true),
@@ -386,7 +401,8 @@ export const recalculateForCr = createServerFn({ method: "POST" })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await supabaseAdmin.from("kpi_results").insert(results as any);
     }
-  });
+  }
+}
 
 function groupExcluded(
   rows: { kpi_id: string; workflow_status_code: string }[],

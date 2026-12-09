@@ -49,6 +49,26 @@ async function assertPlannerViewer() {
   return session;
 }
 
+// Every planner WRITE is limited to CRs where the caller is the assigned
+// ITPM — the same scope the grid and remarks list already apply to reads.
+// Without this, any ITPM could edit any CR's plan by calling the server
+// function directly.
+async function assertAssignedItpm(crNumbers: string[], userName: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
+    .from("crs")
+    .select("cr_number, itpm")
+    .in("cr_number", crNumbers);
+  if (error) throw new Error(error.message);
+  const byNumber = new Map((data ?? []).map((c) => [c.cr_number, c.itpm]));
+  const missing = crNumbers.filter((cr) => !byNumber.has(cr));
+  if (missing.length > 0) throw new Error(`CR not found: ${missing.join(", ")}`);
+  const notOwned = crNumbers.filter((cr) => byNumber.get(cr) !== userName);
+  if (notOwned.length > 0) {
+    throw new Error(`Forbidden: you are not the assigned ITPM for ${notOwned.join(", ")}`);
+  }
+}
+
 // Same terminal-status idea as deployment.functions.ts's
 // DEPLOYMENT_TERMINAL_WORKFLOW_STATUSES, but a separate, self-contained
 // copy — this module intentionally shares no code with the Deployment
@@ -188,6 +208,7 @@ export const addCrsToPlanner = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { userName } = await assertPlannerActor();
     if (data.crNumbers.length === 0) throw new Error("Select at least one CR");
+    await assertAssignedItpm(data.crNumbers, userName);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: existing, error: existingErr } = await supabaseAdmin
@@ -234,74 +255,111 @@ export const updatePlannerEntry = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { userName } = await assertPlannerActor();
+    await assertAssignedItpm([data.crNumber], userName);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    if (data.devResource != null && data.devResource !== "R1" && data.devResource !== "R2") {
-      throw new Error("Developer must be R1 or R2");
-    }
-    if (data.devEffort != null && (!Number.isInteger(data.devEffort) || data.devEffort <= 0)) {
-      throw new Error("Dev Effort must be a whole number greater than zero");
-    }
-    if (data.sitEffort != null && (!Number.isInteger(data.sitEffort) || data.sitEffort <= 0)) {
-      throw new Error("SIT Effort must be a whole number greater than zero");
-    }
-    if (data.devEffort != null && !data.devStartDate) {
-      throw new Error("Dev Start Date is required when Dev Effort is entered");
-    }
-    if (data.sitEffort != null && !data.sitStartDate) {
-      throw new Error("SIT Start Date is required when SIT Effort is entered");
-    }
-    if (data.prodDate) {
-      const { data: planned, error: plannedErr } = await supabaseAdmin
-        .from("deployment_schedule")
-        .select("deployment_date")
-        .eq("deployment_date", data.prodDate)
-        .eq("status", "Planned")
-        .maybeSingle();
-      if (plannedErr) throw new Error(plannedErr.message);
-      if (!planned)
-        throw new Error("PROD Date must be a date from the Deployment Schedule (Planned)");
-    }
-
-    const devEndDate =
-      data.devEffort != null && data.devStartDate
-        ? toIsoDateKey(addWorkingDays(new Date(`${data.devStartDate}T00:00:00`), data.devEffort))
-        : null;
-    const uatDate =
-      data.sitEffort != null && data.sitStartDate
-        ? toIsoDateKey(addWorkingDays(new Date(`${data.sitStartDate}T00:00:00`), data.sitEffort))
-        : null;
-
-    const payload: Partial<PlannerRow> = {
-      dev_resource: data.devResource ?? null,
-      dev_effort: data.devEffort ?? null,
-      dev_start_date: data.devStartDate ?? null,
-      dev_end_date: devEndDate,
-      sit_effort: data.sitEffort ?? null,
-      sit_start_date: data.sitStartDate ?? null,
-      uat_date: uatDate,
-      uat_sign_off_date: data.uatSignOffDate ?? null,
-      final_cr_observation_date: data.finalCrObservationDate ?? null,
-      prod_date: data.prodDate ?? null,
-      modified_by: userName,
-      modified_at: new Date().toISOString(),
-    };
-
+    // Partial update: a field the caller leaves out (undefined) keeps its
+    // stored value; an explicit null clears it. The planner screen always
+    // sends every field, so it behaves exactly as before; a caller that
+    // sends only { crNumber, prodDate } no longer wipes the rest of the row.
     const { data: existing, error: fetchErr } = await supabaseAdmin
       .from("cr_planner")
-      .select("planner_id")
+      .select("*")
       .eq("cr_number", data.crNumber)
       .maybeSingle();
     if (fetchErr) throw new Error(fetchErr.message);
 
+    const pick = <T>(sent: T | null | undefined, stored: T | null | undefined): T | null =>
+      sent === undefined ? (stored ?? null) : (sent ?? null);
+    const merged = {
+      devResource: pick(data.devResource, existing?.dev_resource),
+      devEffort: pick(data.devEffort, existing?.dev_effort),
+      devStartDate: pick(data.devStartDate, existing?.dev_start_date),
+      sitEffort: pick(data.sitEffort, existing?.sit_effort),
+      sitStartDate: pick(data.sitStartDate, existing?.sit_start_date),
+      uatSignOffDate: pick(data.uatSignOffDate, existing?.uat_sign_off_date),
+      finalCrObservationDate: pick(
+        data.finalCrObservationDate,
+        existing?.final_cr_observation_date,
+      ),
+      prodDate: pick(data.prodDate, existing?.prod_date),
+    };
+
+    if (merged.devResource != null && merged.devResource !== "R1" && merged.devResource !== "R2") {
+      throw new Error("Developer must be R1 or R2");
+    }
+    if (
+      merged.devEffort != null &&
+      (!Number.isInteger(merged.devEffort) || merged.devEffort <= 0)
+    ) {
+      throw new Error("Dev Effort must be a whole number greater than zero");
+    }
+    if (
+      merged.sitEffort != null &&
+      (!Number.isInteger(merged.sitEffort) || merged.sitEffort <= 0)
+    ) {
+      throw new Error("SIT Effort must be a whole number greater than zero");
+    }
+    if (merged.devEffort != null && !merged.devStartDate) {
+      throw new Error("Dev Start Date is required when Dev Effort is entered");
+    }
+    if (merged.sitEffort != null && !merged.sitStartDate) {
+      throw new Error("SIT Start Date is required when SIT Effort is entered");
+    }
+    // Only re-check PROD Date when it is being changed, so an unrelated
+    // edit isn't blocked by a schedule that has since completed.
+    if (merged.prodDate && merged.prodDate !== (existing?.prod_date ?? null)) {
+      const { data: planned, error: plannedErr } = await supabaseAdmin
+        .from("deployment_schedule")
+        .select("deployment_date")
+        .eq("deployment_date", merged.prodDate)
+        .eq("status", "Planned")
+        .limit(1);
+      if (plannedErr) throw new Error(plannedErr.message);
+      if (!planned || planned.length === 0)
+        throw new Error("PROD Date must be a date from the Deployment Schedule (Planned)");
+    }
+
+    const { loadHolidaySet } = await import("@/lib/holidays.server");
+    const holidays = await loadHolidaySet(supabaseAdmin as never);
+    const devEndDate =
+      merged.devEffort != null && merged.devStartDate
+        ? toIsoDateKey(
+            addWorkingDays(new Date(`${merged.devStartDate}T00:00:00`), merged.devEffort, holidays),
+          )
+        : null;
+    const uatDate =
+      merged.sitEffort != null && merged.sitStartDate
+        ? toIsoDateKey(
+            addWorkingDays(new Date(`${merged.sitStartDate}T00:00:00`), merged.sitEffort, holidays),
+          )
+        : null;
+
+    const payload: Partial<PlannerRow> = {
+      dev_resource: merged.devResource,
+      dev_effort: merged.devEffort,
+      dev_start_date: merged.devStartDate,
+      dev_end_date: devEndDate,
+      sit_effort: merged.sitEffort,
+      sit_start_date: merged.sitStartDate,
+      uat_date: uatDate,
+      uat_sign_off_date: merged.uatSignOffDate,
+      final_cr_observation_date: merged.finalCrObservationDate,
+      prod_date: merged.prodDate,
+      modified_by: userName,
+      modified_at: new Date().toISOString(),
+    };
+
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
     if (existing) {
-      const { error } = await supabaseAdmin
+      const { error } = await db
         .from("cr_planner")
         .update(payload as never)
         .eq("cr_number", data.crNumber);
       if (error) throw new Error(error.message);
     } else {
-      const { error } = await supabaseAdmin.from("cr_planner").insert({
+      const { error } = await db.from("cr_planner").insert({
         cr_number: data.crNumber,
         created_by: userName,
         ...payload,
@@ -358,6 +416,7 @@ export const addPlannerRemark = createServerFn({ method: "POST" })
     const { userName } = await assertPlannerActor();
     const remarkText = data.remarkText.trim();
     if (!remarkText) throw new Error("Remark text is required");
+    await assertAssignedItpm([data.crNumber], userName);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: planner, error: plannerErr } = await supabaseAdmin
@@ -375,7 +434,9 @@ export const addPlannerRemark = createServerFn({ method: "POST" })
       .single();
     if (insertErr) throw new Error(insertErr.message);
 
-    const { error: updateErr } = await supabaseAdmin
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const db = await auditedAdminClient(userName, "manual");
+    const { error: updateErr } = await db
       .from("cr_planner")
       .update({
         remarks: remarkText,
