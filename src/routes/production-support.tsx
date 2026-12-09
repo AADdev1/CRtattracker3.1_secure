@@ -1,7 +1,7 @@
 // Production Support — tickets list with filters, Add ticket, CSV import,
 // and a ticket popup (details, resolution trail, deployment, remarks,
 // history). Server side: src/lib/prod-support.functions.ts.
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -33,7 +33,6 @@ import { FEATURES } from "@/lib/release-config";
 import { TICKET_DONE_STATUSES, TICKET_PRIORITIES, TICKET_STATUSES } from "@/lib/prod-support";
 import { listTickets } from "@/lib/prod-support.functions";
 import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
-import { TicketImportDialog } from "@/components/ticket-import-dialog";
 
 export const Route = createFileRoute("/production-support")({
   head: () => ({ meta: [{ title: "Production Support · Kpisavvy" }] }),
@@ -75,7 +74,6 @@ function TicketsView() {
   const [app, setApp] = useState<string>("__all__");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [importing, setImporting] = useState(false);
 
   const tickets = useMemo(() => q.data?.tickets ?? [], [q.data]);
   const canWrite = q.data?.canWrite ?? false;
@@ -105,8 +103,10 @@ function TicketsView() {
         actions={
           canWrite ? (
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setImporting(true)}>
-                <Upload className="mr-1 size-4" /> Import CSV
+              <Button variant="outline" asChild title="Bulk import is on the Data Import page">
+                <Link to="/upload">
+                  <Upload className="mr-1 size-4" /> Bulk import
+                </Link>
               </Button>
               <Button onClick={() => setCreating(true)}>
                 <Plus className="mr-1 size-4" /> Add ticket
@@ -205,7 +205,7 @@ function TicketsView() {
                 {!q.isLoading && !q.error && filtered.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
-                      No tickets.{canWrite ? " Use “Add ticket” or “Import CSV”." : ""}
+                      No tickets.{canWrite ? " Use “Add ticket”, or Data Import for a CSV." : ""}
                     </TableCell>
                   </TableRow>
                 )}
@@ -230,7 +230,6 @@ function TicketsView() {
           setOpenId(id);
         }}
       />
-      <TicketImportDialog open={importing} onClose={() => setImporting(false)} />
     </AppShell>
   );
 }

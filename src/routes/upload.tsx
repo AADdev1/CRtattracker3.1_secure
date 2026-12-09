@@ -11,6 +11,8 @@ import { importDefectCsv, type DefectImportResult } from "@/lib/defect-import";
 import { recalculateAllKpis } from "@/lib/kpi-engine";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppUser } from "@/lib/app-user";
+import { FEATURES } from "@/lib/release-config";
+import { TicketImportPanel } from "@/components/ticket-import-panel";
 
 export const Route = createFileRoute("/upload")({
   head: () => ({ meta: [{ title: "Data Import · Kpisavvy" }] }),
@@ -32,16 +34,22 @@ function UploadPage() {
     <AppShell>
       <PageHeader
         title="Data Import"
-        description="Import Change Requests and Defects. Manual CR fields (Size, Notes) are preserved on re-import."
+        description="Import Change Requests, Defects and Production Support tickets. Manual CR fields (Size, Notes) are preserved on re-import."
       />
       <PageBody>
         <Tabs defaultValue="cr" className="space-y-4">
           <TabsList>
             <TabsTrigger value="cr">CR CSV</TabsTrigger>
             <TabsTrigger value="defect">Defect CSV</TabsTrigger>
+            {FEATURES.prodSupport && (role === "PMO" || role === "ITPM" || role === "BA") && (
+              <TabsTrigger value="tickets">Production Support CSV</TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="cr"><CrImport /></TabsContent>
           <TabsContent value="defect"><DefectImport /></TabsContent>
+          <TabsContent value="tickets">
+            <TicketImportPanel />
+          </TabsContent>
         </Tabs>
       </PageBody>
     </AppShell>

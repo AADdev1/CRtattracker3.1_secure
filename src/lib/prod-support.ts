@@ -200,7 +200,7 @@ export function parseTicketRows(records: Record<string, string>[]): ParsedRow[] 
       }
     }
     if (!t.ticket_number) problems.push("ticket number is missing");
-    if (!t.title) problems.push("title is missing");
+    // Title is only needed for a new ticket; the server checks that.
     return problems.length ? { line, error: problems.join("; ") } : { line, ticket: t };
   });
 }

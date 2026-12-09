@@ -464,6 +464,7 @@ export const importTickets = createServerFn({ method: "POST" })
     }
     let created = 0;
     let updated = 0;
+    const skipped: string[] = [];
     const now = new Date().toISOString();
     const inserts: Record<string, unknown>[] = [];
     for (const r of data.rows) {
@@ -478,7 +479,10 @@ export const importTickets = createServerFn({ method: "POST" })
         if (error) throw new Error(`Ticket ${num}: ${error.message}`);
         updated++;
       } else {
-        if (!patch.title) throw new Error(`Ticket ${num}: title is required for a new ticket`);
+        if (!patch.title) {
+          skipped.push(num);
+          continue;
+        }
         inserts.push({ ...patch, ticket_number: num, created_by: userName, updated_by: userName });
       }
     }
@@ -487,5 +491,5 @@ export const importTickets = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       created += Math.min(200, inserts.length - i);
     }
-    return { created, updated };
+    return { created, updated, skipped };
   });

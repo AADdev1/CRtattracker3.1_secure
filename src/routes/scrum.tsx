@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { endOfMonth, format, startOfMonth } from "date-fns";
 import { toast } from "sonner";
-import { AlarmClock, CalendarDays, CheckCircle2, Plus, Search, Upload } from "lucide-react";
+import { AlarmClock, CalendarDays, CheckCircle2, Plus, Search } from "lucide-react";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,6 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
-import { TicketImportDialog } from "@/components/ticket-import-dialog";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import { PHASE_LABEL, PHASE_ORDER, type ScrumPhase } from "@/lib/scrum-stage";
@@ -134,7 +133,6 @@ function ScrumView() {
   const [detailCr, setDetailCr] = useState<string | null>(null);
   const [detailTicket, setDetailTicket] = useState<string | null>(null);
   const [newTicket, setNewTicket] = useState(false);
-  const [importingTickets, setImportingTickets] = useState(false);
   const { role } = useAppUser();
   const canAddTickets = role === "PMO" || role === "ITPM" || role === "BA";
 
@@ -335,7 +333,6 @@ function ScrumView() {
               canWrite={b.canWrite}
               canAdd={b.isToday && canAddTickets}
               onAdd={() => setNewTicket(true)}
-              onImport={() => setImportingTickets(true)}
               search={search}
               onlyWithItems={onlyWithItems}
               onOpen={setDetailTicket}
@@ -356,7 +353,6 @@ function ScrumView() {
           onCreated={() => setNewTicket(false)}
         />
       )}
-      <TicketImportDialog open={importingTickets} onClose={() => setImportingTickets(false)} />
       {detailTicket && (
         <TicketDialog
           ticketId={detailTicket}
@@ -678,7 +674,6 @@ function TicketsBoard({
   canWrite,
   canAdd,
   onAdd,
-  onImport,
   search,
   onlyWithItems,
   onOpen,
@@ -689,7 +684,6 @@ function TicketsBoard({
   canWrite: boolean;
   canAdd: boolean;
   onAdd: () => void;
-  onImport: () => void;
   search: string;
   onlyWithItems: boolean;
   onOpen: (id: string) => void;
@@ -714,9 +708,6 @@ function TicketsBoard({
         </div>
         {available && canAdd && (
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={onImport}>
-              <Upload className="mr-1 size-4" /> Import CSV
-            </Button>
             <Button size="sm" onClick={onAdd}>
               <Plus className="mr-1 size-4" /> Add ticket
             </Button>
