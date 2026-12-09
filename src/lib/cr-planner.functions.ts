@@ -150,10 +150,11 @@ export const listPlannerGrid = createServerFn({ method: "GET" }).handler(async (
 
   const crByNumber = new Map((crs ?? []).map((c) => [c.cr_number, c]));
 
-  const visible = (isAdmin
-    ? planner
-    : planner.filter((p) => crByNumber.get(p.cr_number)?.itpm === userName)
+  const visible = (
+    isAdmin ? planner : planner.filter((p) => crByNumber.get(p.cr_number)?.itpm === userName)
   ).filter((p) => {
+    // A hard-dropped CR isn't in "crs" any more — hide its planner row too.
+    if (!crByNumber.has(p.cr_number)) return false;
     const status = crByNumber.get(p.cr_number)?.workflow_status;
     return !status || !PLANNER_EXCLUDED_WORKFLOW_STATUSES.has(status);
   });
@@ -179,6 +180,10 @@ export const listPlannerGrid = createServerFn({ method: "GET" }).handler(async (
       uatSignOffDate: p.uat_sign_off_date,
       finalCrObservationDate: p.final_cr_observation_date,
       prodDate: p.prod_date,
+      // Demo dates: read via a loose cast so this works before the
+      // migration adding the columns has been run (they're then null).
+      brdDemoDate: ((p as Record<string, unknown>).brd_demo_date as string | null) ?? null,
+      uatDemoDate: ((p as Record<string, unknown>).uat_demo_date as string | null) ?? null,
       remarks: p.remarks,
     };
   });
@@ -253,6 +258,8 @@ export const updatePlannerEntry = createServerFn({ method: "POST" })
         uatSignOffDate: optionalText,
         finalCrObservationDate: optionalText,
         prodDate: optionalText,
+        brdDemoDate: optionalText,
+        uatDemoDate: optionalText,
       }),
     ),
   )
@@ -365,6 +372,22 @@ export const updatePlannerEntry = createServerFn({ method: "POST" })
       modified_by: userName,
       modified_at: new Date().toISOString(),
     };
+    // Demo dates: only written once the columns exist (the stored row has
+    // them) or when a value is actually set, so the planner keeps working
+    // before the migration adding them has been run.
+    const stored = (existing ?? {}) as Record<string, unknown>;
+    const demo: Record<string, string | null> = {};
+    for (const [key, col] of [
+      ["brdDemoDate", "brd_demo_date"],
+      ["uatDemoDate", "uat_demo_date"],
+    ] as const) {
+      const sent = data[key];
+      if (sent === undefined) continue;
+      const v = sent ? sent.trim() || null : null;
+      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error("Demo dates must be YYYY-MM-DD");
+      if (col in stored || v) demo[col] = v;
+    }
+    Object.assign(payload, demo);
 
     const { auditedAdminClient } = await import("@/lib/audited-db.server");
     const db = await auditedAdminClient(userName, "manual");

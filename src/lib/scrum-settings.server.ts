@@ -17,6 +17,8 @@ export interface ScrumSettings {
 
 export const DEFAULT_SCRUM_SETTINGS: ScrumSettings = {
   reminderLeadWorkingDays: {
+    brd_demo_date: 2,
+    uat_demo_date: 2,
     dev_end_date: 2,
     sit_start_date: 1,
     uat_date: 2,

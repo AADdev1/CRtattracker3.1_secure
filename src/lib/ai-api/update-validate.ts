@@ -54,6 +54,7 @@ export type ErrorCode =
   | "SCHEDULE_LOCKED"
   | "REMARKS_REQUIRED"
   | "TEXT_TOO_LONG"
+  | "OUT_OF_RANGE"
   | "CONFLICTING_FIELDS";
 
 export interface ApiError {
@@ -95,6 +96,8 @@ export interface PlannerRow {
   uat_sign_off_date: string | null;
   final_cr_observation_date: string | null;
   prod_date: string | null;
+  brd_demo_date: string | null;
+  uat_demo_date: string | null;
   remarks: string | null;
 }
 
@@ -156,7 +159,7 @@ export interface ValidationResult {
 
 // ─────────────────────────── Field allow-list ───────────────────────────
 
-type FieldKind = "status" | "enum" | "bool" | "date" | "text";
+type FieldKind = "status" | "enum" | "bool" | "date" | "text" | "number";
 
 interface FieldDef {
   table: "crs" | "planner";
@@ -165,6 +168,10 @@ interface FieldDef {
   values?: readonly string[];
   maxLength?: number;
   nullable?: boolean;
+  /** number fields */
+  min?: number;
+  max?: number;
+  integer?: boolean;
 }
 
 export const CR_SIZES = ["Small", "Medium", "Large"] as const;
@@ -223,6 +230,37 @@ export const FIELD_DEFS: Record<string, FieldDef> = {
   brd_signoff_date_by_ba: { ...CRS_DATE, column: "brd_signoff_date_by_ba" },
   uat_signoff_awaited_by_ba: { ...CRS_DATE, column: "uat_signoff_awaited_by_ba" },
   uat_signoff_date_by_ba: { ...CRS_DATE, column: "uat_signoff_date_by_ba" },
+  // crs — the remaining editable CR fields (people, module, notes)
+  module_name: { table: "crs", column: "module_name", ...TEXT_500 },
+  tester: { table: "crs", column: "tester", ...TEXT_500 },
+  assigned_team: { table: "crs", column: "assigned_team", ...TEXT_500 },
+  assigned_user: { table: "crs", column: "assigned_user", ...TEXT_500 },
+  hod: { table: "crs", column: "hod", ...TEXT_500 },
+  it_vertical_head: { table: "crs", column: "it_vertical_head", ...TEXT_500 },
+  kom: { table: "crs", column: "kom", ...TEXT_500 },
+  kom_department: { table: "crs", column: "kom_department", ...TEXT_500 },
+  deployment_remarks: {
+    table: "crs",
+    column: "deployment_remarks",
+    kind: "text",
+    maxLength: 2000,
+    nullable: true,
+  },
+  manual_notes: {
+    table: "crs",
+    column: "manual_notes",
+    kind: "text",
+    maxLength: 2000,
+    nullable: true,
+  },
+  testing_percentage: {
+    table: "crs",
+    column: "testing_percentage",
+    kind: "number",
+    min: 0,
+    max: 100,
+    nullable: true,
+  },
   planned_development_date: { ...CRS_DATE, column: "planned_development_date" },
   planned_uat_release_date: { ...CRS_DATE, column: "planned_uat_release_date" },
   planned_production_date: { ...CRS_DATE, column: "planned_production_date" },
@@ -236,6 +274,26 @@ export const FIELD_DEFS: Record<string, FieldDef> = {
     nullable: true,
   },
   dev_start_date: { table: "planner", kind: "date", column: "dev_start_date", nullable: true },
+  // Effort in working days. Sending an effort (without the end date) moves
+  // the end date to start + effort, like the planner screen.
+  dev_effort: {
+    table: "planner",
+    kind: "number",
+    column: "dev_effort",
+    min: 1,
+    max: 365,
+    integer: true,
+    nullable: true,
+  },
+  sit_effort: {
+    table: "planner",
+    kind: "number",
+    column: "sit_effort",
+    min: 1,
+    max: 365,
+    integer: true,
+    nullable: true,
+  },
   dev_end_date: { table: "planner", kind: "date", column: "dev_end_date", nullable: true },
   sit_start_date: { table: "planner", kind: "date", column: "sit_start_date", nullable: true },
   // uat_date is the SIT end date. Only this name is accepted (the older
@@ -254,6 +312,9 @@ export const FIELD_DEFS: Record<string, FieldDef> = {
     nullable: true,
   },
   prod_date: { table: "planner", kind: "date", column: "prod_date", nullable: true },
+  // Demo dates (reminders like the other planner dates).
+  brd_demo_date: { table: "planner", kind: "date", column: "brd_demo_date", nullable: true },
+  uat_demo_date: { table: "planner", kind: "date", column: "uat_demo_date", nullable: true },
   planner_remarks: { table: "planner", kind: "text", column: "remarks" },
 };
 
@@ -602,6 +663,11 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
           push(err("INVALID_TYPE", `${name} must be true or false`, u.cr_number, name, value));
           continue;
         }
+      } else if (def.kind === "number") {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          push(err("INVALID_TYPE", `${name} must be a number`, u.cr_number, name, value));
+          continue;
+        }
       } else if (typeof value !== "string") {
         push(err("INVALID_TYPE", `${name} must be a string`, u.cr_number, name, value));
         continue;
@@ -705,6 +771,27 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
               err(
                 "DATE_OUT_OF_WINDOW",
                 `${name} must be between ${minDate} and ${maxDate} (no more than ${ctx.maxFutureDays} days ahead or ${ctx.maxPastDays} days back)`,
+                u.cr_number,
+                name,
+                value,
+              ),
+            );
+            continue;
+          }
+          break;
+        }
+        case "number": {
+          if (normalized === null) break;
+          const v = normalized as number;
+          if (def.integer && !Number.isInteger(v)) {
+            push(err("INVALID_TYPE", `${name} must be a whole number`, u.cr_number, name, value));
+            continue;
+          }
+          if ((def.min != null && v < def.min) || (def.max != null && v > def.max)) {
+            push(
+              err(
+                "OUT_OF_RANGE",
+                `${name} must be between ${def.min} and ${def.max}`,
                 u.cr_number,
                 name,
                 value,
@@ -972,6 +1059,8 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
       uat_sign_off_date: null,
       final_cr_observation_date: null,
       prod_date: null,
+      brd_demo_date: null,
+      uat_demo_date: null,
       remarks: null,
     };
     const after: PlannerRow = { ...before, ...(plannerPatch as Partial<PlannerRow>) };
@@ -987,6 +1076,41 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
     ) => {
       const endSent = endCol in plannerPatch;
       const startSent = startCol in plannerPatch;
+      const effortSent = effortCol in plannerPatch;
+      if (endSent && effortSent) {
+        push(
+          err(
+            "CONFLICTING_FIELDS",
+            `Send ${endName} or ${effortCol}, not both — the other is calculated`,
+            u.cr_number,
+            effortCol,
+            plannerPatch[effortCol],
+          ),
+        );
+        return;
+      }
+      if (effortSent) {
+        const effort = after[effortCol];
+        const start = after[startCol];
+        if (effort == null) {
+          after[endCol] = null;
+          return;
+        }
+        if (!start) {
+          push(
+            err(
+              "START_DATE_MISSING",
+              `${effortCol} was sent but ${startCol} is not set; send ${startCol} too`,
+              u.cr_number,
+              effortCol,
+              effort,
+            ),
+          );
+          return;
+        }
+        after[endCol] = toIsoDateKey(addWorkingDays(parseIsoDateKey(start)!, effort, ctx.holidays));
+        return;
+      }
       if (endSent) {
         const end = after[endCol];
         if (end === null) {

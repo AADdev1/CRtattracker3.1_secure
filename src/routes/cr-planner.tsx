@@ -110,7 +110,9 @@ type SortKey =
   | "uatDate"
   | "uatSignOffDate"
   | "finalCrObservationDate"
-  | "prodDate";
+  | "prodDate"
+  | "brdDemoDate"
+  | "uatDemoDate";
 
 type PlannerGridRow = Awaited<ReturnType<typeof listPlannerGrid>>[number];
 
@@ -301,6 +303,12 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
 
         case "prodDate":
           return r.prodDate;
+
+        case "brdDemoDate":
+          return r.brdDemoDate;
+
+        case "uatDemoDate":
+          return r.uatDemoDate;
       }
     }
 
@@ -368,6 +376,8 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
         Title: sanitizeCell(r.title ?? ""),
         Developer: sanitizeCell(r.devResource ?? ""),
 
+        "BRD Demo Date": fmtDate(r.brdDemoDate),
+
         "Dev Effort": r.devEffort ?? "",
 
         "Dev Start Date": fmtDate(r.devStartDate),
@@ -379,6 +389,8 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
         "SIT Start Date": fmtDate(r.sitStartDate),
 
         "UAT Date": fmtDate(r.uatDate),
+
+        "UAT Demo Date": fmtDate(r.uatDemoDate),
 
         "Final CR Observation Date": fmtDate(
           r.finalCrObservationDate,
@@ -538,6 +550,8 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
                     className="sticky left-[110px] z-20 w-[220px] min-w-[220px] bg-card border-r whitespace-normal"
                   />
 
+                  <SortHead k="brdDemoDate" label="BRD Demo Date" />
+
                   <SortHead
                     k="devResource"
                     label="Developer"
@@ -574,6 +588,8 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
                     k="uatDate"
                     label="UAT Date"
                   />
+
+                  <SortHead k="uatDemoDate" label="UAT Demo Date" />
 
                   <SortHead
                     k="finalCrObservationDate"
@@ -639,7 +655,7 @@ function CrPlannerView({ canEdit }: { canEdit: boolean }) {
                 {paged.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={19}
+                      colSpan={21}
                       className="text-center py-12 text-muted-foreground"
                     >
                       No CRs in the planner yet — select active
@@ -869,6 +885,13 @@ function PlannerGridRowView({
       <TableCell className="sticky left-[110px] z-10 w-[220px] min-w-[220px] bg-card border-r whitespace-normal break-words align-top">
         {row.title}
       </TableCell>
+
+      {/* BRD Demo Date */}
+      <DemoDateCell
+        value={row.brdDemoDate}
+        canEdit={canEdit}
+        onChange={(v) => update.mutate({ brdDemoDate: v })}
+      />
 
       {/* Developer */}
       <TableCell>
@@ -1113,6 +1136,13 @@ function PlannerGridRowView({
             )
           : "—"}
       </TableCell>
+
+      {/* UAT Demo Date */}
+      <DemoDateCell
+        value={row.uatDemoDate}
+        canEdit={canEdit}
+        onChange={(v) => update.mutate({ uatDemoDate: v })}
+      />
 
       {/* NEW: Final CR Observation Date */}
       <TableCell>
@@ -1379,6 +1409,61 @@ function PlannerGridRowView({
 // addPlannerRemark; the latest entry's text also becomes the row's
 // `remarks` value (row.remarks), so the cell and the Excel export always
 // show the most recent remark even before the dialog/hover fetch history.
+// A plain date cell (BRD / UAT demo date): pick or clear; saves at once.
+// Only this field is sent, so the other columns are untouched.
+function DemoDateCell({
+  value,
+  canEdit,
+  onChange,
+}: {
+  value: string | null;
+  canEdit: boolean;
+  onChange: (v: string | null) => void;
+}) {
+  const [date, setDate] = useState<Date | undefined>(
+    value ? new Date(`${value}T00:00:00`) : undefined,
+  );
+  useEffect(() => setDate(value ? new Date(`${value}T00:00:00`) : undefined), [value]);
+  if (!canEdit) return <TableCell>{date ? format(date, "dd-MMM-yyyy") : "—"}</TableCell>;
+  return (
+    <TableCell>
+      <div className="flex items-center gap-1">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="w-32 justify-start font-normal">
+              {date ? format(date, "dd-MMM-yyyy") : "—"}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-0">
+            <Calendar
+              mode="single"
+              selected={date}
+              onSelect={(d) => {
+                setDate(d);
+                onChange(d ? format(d, "yyyy-MM-dd") : null);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+        {date && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6 shrink-0"
+            title="Clear date"
+            onClick={() => {
+              setDate(undefined);
+              onChange(null);
+            }}
+          >
+            <X className="size-3" />
+          </Button>
+        )}
+      </div>
+    </TableCell>
+  );
+}
+
 function RemarksCell({
   crNumber,
   title,

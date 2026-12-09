@@ -43,6 +43,8 @@ export type PlannerDbRow = {
   uat_sign_off_date: string | null;
   final_cr_observation_date: string | null;
   prod_date: string | null;
+  brd_demo_date: string | null;
+  uat_demo_date: string | null;
   remarks: string | null;
 };
 
@@ -53,9 +55,6 @@ export interface Remark {
   by: string;
   source: "cr_updates" | "planner_remarks";
 }
-
-export const PLANNER_COLUMNS =
-  "cr_number, dev_resource, dev_effort, dev_start_date, dev_end_date, sit_effort, sit_start_date, uat_date, uat_sign_off_date, final_cr_observation_date, prod_date, remarks";
 
 export async function loadStatuses(db: SupabaseClient): Promise<WorkflowStatusRow[]> {
   const { data, error } = await db
@@ -112,12 +111,17 @@ export async function loadPlanners(
 ): Promise<Map<string, PlannerDbRow>> {
   const map = new Map<string, PlannerDbRow>();
   for (const part of chunk(crNumbers, 150)) {
-    const { data, error } = await db
-      .from("cr_planner")
-      .select(PLANNER_COLUMNS)
-      .in("cr_number", part);
+    // "*" so the demo-date columns are picked up once they exist (and
+    // nothing breaks before the migration adding them has been run).
+    const { data, error } = await db.from("cr_planner").select("*").in("cr_number", part);
     if (error) throw new Error(error.message);
-    for (const r of (data ?? []) as PlannerDbRow[]) map.set(r.cr_number, r);
+    for (const r of (data ?? []) as PlannerDbRow[]) {
+      map.set(r.cr_number, {
+        ...r,
+        brd_demo_date: r.brd_demo_date ?? null,
+        uat_demo_date: r.uat_demo_date ?? null,
+      });
+    }
   }
   return map;
 }
@@ -236,6 +240,8 @@ export function buildCrState(
           uat_sign_off_date: planner.uat_sign_off_date,
           final_cr_observation_date: planner.final_cr_observation_date,
           prod_date: planner.prod_date,
+          brd_demo_date: planner.brd_demo_date,
+          uat_demo_date: planner.uat_demo_date,
           remarks: planner.remarks,
         }
       : null,

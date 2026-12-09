@@ -53,6 +53,11 @@ export const REMINDER_FIELDS: {
   label: string;
   upcoming: (when: string) => string;
 }[] = [
+  {
+    field: "brd_demo_date",
+    label: "BRD demo",
+    upcoming: (w) => `BRD demo ${w} — business invited, BRD shared?`,
+  },
   { field: "dev_end_date", label: "Dev end", upcoming: (w) => `Dev due ${w} — on track?` },
   {
     field: "sit_start_date",
@@ -63,6 +68,11 @@ export const REMINDER_FIELDS: {
     field: "uat_date",
     label: "SIT end (UAT date)",
     upcoming: (w) => `SIT ends ${w} — UAT demo planned?`,
+  },
+  {
+    field: "uat_demo_date",
+    label: "UAT demo",
+    upcoming: (w) => `UAT demo ${w} — environment and users ready?`,
   },
   {
     field: "uat_sign_off_date",

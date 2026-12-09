@@ -60,7 +60,7 @@ Every call is written to `ai_api_log`: fetch calls, writes, rejections and auth 
 Each CR in the response carries the spec'd fields plus:
 
 - `workflow_status`: always the code form. `workflow_status_label` is also returned.
-- `planner`: includes `uat_sign_off_date` and `final_cr_observation_date`.
+- `planner`: includes `uat_sign_off_date`, `final_cr_observation_date`, `brd_demo_date` and `uat_demo_date`.
 - `last_update`, `current_remark`, and `recent_remarks`: the last 3 from `cr_updates` and `cr_planner_remarks`, newest first.
 - `days_since_last_remark` and `days_in_current_status`.
 - `signals: { stuck, slipping, silent }`, using the thresholds in `scrum_settings`.
@@ -87,12 +87,15 @@ Each CR in the response carries the spec'd fields plus:
   - An update with no `fields` is allowed; it just records the remark.
 - **Allowed fields.** Anything else gives `UNKNOWN_FIELD`, with a suggestion.
   - Status fields: `workflow_status`, `cr_size`, `is_dropped`, `deployment_stage`, `deployment_date`.
-  - Planner fields: `dev_resource`, `dev_start_date`, `dev_end_date`, `sit_start_date`, `uat_date` (the SIT end date — the only accepted name; `sit_end_date` is rejected with a hint to use `uat_date`), `uat_sign_off_date`, `final_cr_observation_date`, `prod_date`, `planner_remarks`.
+  - Planner fields: `dev_resource`, `dev_effort`, `dev_start_date`, `dev_end_date`, `sit_effort`, `sit_start_date`, `uat_date` (the SIT end date — the only accepted name; `sit_end_date` is rejected with a hint to use `uat_date`), `uat_sign_off_date`, `final_cr_observation_date`, `prod_date`, `brd_demo_date`, `uat_demo_date`, `planner_remarks`.
   - CSV-sourced fields: `title`, `application`, `department`, `lob`, `product`, `ba`, `itpm`, `severity`, the BRD and UAT sign-off dates, the planned dates and `expected_go_live_date`.
+  - Other CR fields: `module_name`, `tester`, `assigned_team`, `assigned_user`, `hod`, `it_vertical_head`, `kom`, `kom_department` (text ≤ 500), `deployment_remarks`, `manual_notes` (text ≤ 2000), `testing_percentage` (number 0–100).
+  - Never writable: `cr_number`, created/updated stamps, and hard drop (a hard-dropped CR is invisible to the API — `CR_NOT_FOUND`).
 - **Effort recalculation:**
   - Setting an end date rewrites the effort (the start date counts as day 1; weekends and holidays are skipped).
   - Moving only the start date keeps the effort and moves the end date.
   - An end date with no start date is rejected.
+  - Sending `dev_effort` / `sit_effort` (whole working days, 1–365) moves the end date to start + effort. Send the effort or the end date, not both (`CONFLICTING_FIELDS`); an effort with no start date is rejected.
 - **Validation:**
   - Date order: dev start ≤ dev end ≤ SIT start ≤ SIT end ≤ prod.
   - Dates must fall within 90 days ahead and 30 days back.
@@ -102,7 +105,8 @@ Each CR in the response carries the spec'd fields plus:
   - The CR must have a BA or ITPM.
   - Only the four manual deployment stages are accepted.
   - `deployment_date` and `prod_date` must be Planned deployment dates for the CR's application.
-  - Text limits: remarks ≤ 2000 characters, other text ≤ 500.
+  - Text limits: remarks ≤ 2000 characters, other text ≤ 500 (deployment_remarks / manual_notes ≤ 2000).
+  - Numbers must be JSON numbers in range (`OUT_OF_RANGE` otherwise).
   - At most 50 CRs per call, and 5 accepted calls per day by default.
 - **Responses:**
   - `200 {status:"applied", applied, history_rows_written, changes}`

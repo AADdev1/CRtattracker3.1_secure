@@ -34,6 +34,7 @@ import {
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { recalculateAllKpis, recalculateForCr } from "@/lib/kpi-engine";
+import { HardDropDialog, HardDroppedCrsCard } from "@/components/hard-drop";
 import {
   listAllCrsForSizeManagement,
   updateCrSizeAndNotes,
@@ -87,6 +88,7 @@ function CrSizesView({ canEdit }: { canEdit: boolean }) {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dropConfirmOpen, setDropConfirmOpen] = useState(false);
+  const [hardDropOpen, setHardDropOpen] = useState(false);
 
   const crs = useQuery({
     queryKey: ["crs-sizes"],
@@ -238,6 +240,15 @@ function CrSizesView({ canEdit }: { canEdit: boolean }) {
                 >
                   Drop CR
                 </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={bulkUpdate.isPending}
+                  title="Hide the CR everywhere (screens, KPIs, Scrum, AI) until restored"
+                  onClick={() => setHardDropOpen(true)}
+                >
+                  Hard drop
+                </Button>
               </div>
               <Button
                 size="sm"
@@ -340,7 +351,17 @@ function CrSizesView({ canEdit }: { canEdit: boolean }) {
             </Table>
           </CardContent>
         </Card>
+        <HardDroppedCrsCard canEdit={canEdit} />
       </PageBody>
+      <HardDropDialog
+        crNumbers={Array.from(selected)}
+        open={hardDropOpen}
+        onClose={() => setHardDropOpen(false)}
+        onDone={() => {
+          setHardDropOpen(false);
+          setSelected(new Set());
+        }}
+      />
 
       <Dialog
         open={dropConfirmOpen}

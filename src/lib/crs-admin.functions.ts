@@ -39,7 +39,9 @@ export const listAllCrsForSizeManagement = createServerFn({ method: "GET" }).han
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("crs")
-    .select("cr_number, title, application, cr_size, manual_notes, is_dropped, ba, itpm, workflow_status")
+    .select(
+      "cr_number, title, application, cr_size, manual_notes, is_dropped, ba, itpm, workflow_status",
+    )
     .order("cr_number");
   if (error) throw new Error(error.message);
 
@@ -178,4 +180,128 @@ export const updateCrWorkflowStatus = createServerFn({ method: "POST" })
       .eq("cr_number", data.crNumber);
     if (error) throw new Error(error.message);
     return { ok: true as const };
+  });
+
+// ─────────────────────────── Hard drop ───────────────────────────
+// A hard-dropped CR is hidden everywhere: "crs" is a view that leaves
+// those rows out (migration 20261211010000_crs_hard_drop.sql), so these
+// functions work on the underlying table crs_all. Its KPI results are
+// deleted; a restore brings the CR back and the caller recalculates KPIs.
+
+async function crsAllDb(userName: string) {
+  const { auditedAdminClient } = await import("@/lib/audited-db.server");
+  // crs_all isn't in the generated types; use an untyped handle.
+  return (await auditedAdminClient(
+    userName,
+    "manual",
+  )) as unknown as import("@supabase/supabase-js").SupabaseClient;
+}
+
+function hardDropSetupError(message: string): Error {
+  return /crs_all|is_hard_dropped/.test(message)
+    ? new Error("Hard drop isn't set up yet: run the 11-Dec Supabase SQL script first.")
+    : new Error(message);
+}
+
+async function assertOwnsAll(
+  db: import("@supabase/supabase-js").SupabaseClient,
+  role: string | null,
+  userName: string,
+  crNumbers: string[],
+) {
+  if (role !== "ITPM" && role !== "BA") return;
+  const { data, error } = await db
+    .from("crs_all")
+    .select("cr_number, ba, itpm")
+    .in("cr_number", crNumbers);
+  if (error) throw hardDropSetupError(error.message);
+  const notOwned = (
+    (data ?? []) as { cr_number: string; ba: string | null; itpm: string | null }[]
+  ).filter((c) => c.ba !== userName && c.itpm !== userName);
+  if (notOwned.length > 0) {
+    throw new Error(
+      `Forbidden: you are not the BA/ITPM for ${notOwned.map((c) => c.cr_number).join(", ")}`,
+    );
+  }
+}
+
+export const hardDropCrs = createServerFn({ method: "POST" })
+  .validator(
+    validated(
+      z.object({
+        crNumbers: z.array(text).min(1).max(1000),
+        reason: z.string().trim().min(1, "A reason is required").max(500),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    const { role, userName } = await assertCrEditAccess();
+    const db = await crsAllDb(userName);
+    await assertOwnsAll(db, role, userName, data.crNumbers);
+    const { error } = await db
+      .from("crs_all")
+      .update({
+        is_hard_dropped: true,
+        hard_dropped_at: new Date().toISOString(),
+        hard_dropped_by: userName,
+        hard_drop_reason: data.reason,
+      })
+      .in("cr_number", data.crNumbers);
+    if (error) throw hardDropSetupError(error.message);
+    // No KPIs for a hard-dropped CR.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: kErr } = await supabaseAdmin
+      .from("kpi_results")
+      .delete()
+      .in("cr_number", data.crNumbers);
+    if (kErr) throw new Error(kErr.message);
+    return { ok: true as const, count: data.crNumbers.length };
+  });
+
+export const listHardDroppedCrs = createServerFn({ method: "GET" }).handler(async () => {
+  const session = await requireSessionUser();
+  assertHasRoleOrAdmin(session);
+  const { getDb } = await import("@/lib/ai-api/db.server");
+  const db = await getDb();
+  const { data, error } = await db
+    .from("crs_all")
+    .select(
+      "cr_number, title, application, workflow_status, ba, itpm, hard_dropped_at, hard_dropped_by, hard_drop_reason",
+    )
+    .eq("is_hard_dropped", true)
+    .order("hard_dropped_at", { ascending: false });
+  if (error) return { available: false as const, rows: [] };
+  return {
+    available: true as const,
+    rows: (data ?? []) as {
+      cr_number: string;
+      title: string | null;
+      application: string | null;
+      workflow_status: string | null;
+      ba: string | null;
+      itpm: string | null;
+      hard_dropped_at: string | null;
+      hard_dropped_by: string | null;
+      hard_drop_reason: string | null;
+    }[],
+  };
+});
+
+export const restoreHardDroppedCrs = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ crNumbers: z.array(text).min(1).max(1000) })))
+  .handler(async ({ data }) => {
+    const { role, userName } = await assertCrEditAccess();
+    const db = await crsAllDb(userName);
+    await assertOwnsAll(db, role, userName, data.crNumbers);
+    const { error } = await db
+      .from("crs_all")
+      .update({
+        is_hard_dropped: false,
+        hard_dropped_at: null,
+        hard_dropped_by: null,
+        hard_drop_reason: null,
+      })
+      .in("cr_number", data.crNumbers);
+    if (error) throw hardDropSetupError(error.message);
+    return { ok: true as const, count: data.crNumbers.length };
   });
