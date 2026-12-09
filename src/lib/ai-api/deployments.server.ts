@@ -92,13 +92,15 @@ type TicketLite = {
   application: string | null;
   priority: string;
   status: string;
+  assigned_to: string | null;
+  target_date: string | null;
   deployment_schedule_id: string | null;
 };
 
 const CR_COLS =
   "cr_number, title, application, workflow_status, deployment_stage, deployment_date, is_dropped, ba, itpm";
 const TICKET_COLS =
-  "id, ticket_number, title, application, priority, status, deployment_schedule_id";
+  "id, ticket_number, title, application, priority, status, assigned_to, target_date, deployment_schedule_id";
 const TICKET_DONE = new Set(["Closed", "Deployed"]);
 
 /** Tickets, or null when the production support tables don't exist yet. */
@@ -168,6 +170,8 @@ export async function runGetDeployments(ctx: EndpointContext): Promise<EndpointR
     application: t.application,
     priority: t.priority,
     status: t.status,
+    assigned_to: t.assigned_to,
+    target_date: t.target_date,
   });
 
   const out = schedules.map((s) => ({

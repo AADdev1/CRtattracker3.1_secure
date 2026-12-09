@@ -155,7 +155,7 @@ Where the values come from:
 
 `GET /api/v1/deployments` (scope `read`) returns the client's applications only:
 
-- `deployments`: `deployment_name`, `application`, `deployment_date`, `status`, `remarks`, `crs` (number, title, status, stage) and `tickets` (number, title, application, priority, status).
+- `deployments`: `deployment_name`, `application`, `deployment_date`, `status`, `remarks`, `crs` (number, title, status, stage) and `tickets` (number, title, application, priority, status, assigned_to, target_date).
 - `candidates.crs`: CRs that can still be planned (not dropped, not on a deployment, not deployed/closed).
 - `candidates.tickets`: open production support tickets not on a deployment (`null` if tickets aren't set up).
 
