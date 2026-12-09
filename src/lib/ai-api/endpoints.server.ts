@@ -30,11 +30,11 @@ import { parseIsoDateKey } from "@/lib/working-days";
 
 const MAX_CR_NUMBERS = 200;
 
-function bad(message: string): EndpointResult {
+export function bad(message: string): EndpointResult {
   return { status: 400, body: { error: `Bad Request: ${message}` } };
 }
 
-function rejectUnknownParams(url: URL, allowed: string[]): EndpointResult | null {
+export function rejectUnknownParams(url: URL, allowed: string[]): EndpointResult | null {
   for (const k of url.searchParams.keys()) {
     if (!allowed.includes(k))
       return bad(`unknown query parameter "${k}" (allowed: ${allowed.join(", ")})`);

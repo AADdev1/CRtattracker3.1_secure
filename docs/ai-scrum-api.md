@@ -54,6 +54,8 @@ Every call is written to `ai_api_log`: fetch calls, writes, rejections and auth 
 | GET | `/api/v1/reminders?state=all\|overdue\|due_today\|upcoming` | Milestone reminders |
 | POST | `/api/v1/crs/update` | Batch CR updates, all-or-nothing |
 | POST | `/api/v1/scrum/points` | Open and close points, mark the session processed |
+| GET | `/api/v1/deployments?status=Planned\|Completed\|Cancelled\|all&application=` | Deployments with their CRs and tickets, plus candidates |
+| POST | `/api/v1/deployments` | Create a Planned deployment; assign / unassign CRs and tickets |
 
 ### CR state
 
@@ -148,3 +150,30 @@ Where the values come from:
 - **Notes** can be edited only on the day itself.
 - **Delay reasons** are written to `cr_updates` as `[Scrum YYYY-MM-DD] …`. They do not clear the reminder; only a date change or a status move does.
 - **Who can do what:** PMO, ITPM and BA can write; Admin can view; Testers do not see the page.
+
+### Deployment planning
+
+`GET /api/v1/deployments` (scope `read`) returns the client's applications only:
+
+- `deployments`: `deployment_name`, `application`, `deployment_date`, `status`, `remarks`, `crs` (number, title, status, stage) and `tickets` (number, title, application, priority, status).
+- `candidates.crs`: CRs that can still be planned (not dropped, not on a deployment, not deployed/closed).
+- `candidates.tickets`: open production support tickets not on a deployment (`null` if tickets aren't set up).
+
+`POST /api/v1/deployments` (scope `write`) — one plan per call, all or nothing:
+
+```json
+{ "changed_by": "claude-scrum", "action": "create",
+  "application": "SAS", "deployment_date": "2026-12-23", "schedule_remarks": "Hotfix train",
+  "cr_numbers": ["12345"], "ticket_numbers": ["INC-2002"],
+  "remarks": "UAT signed off; fix ready" }
+```
+
+- `action`:
+  - `create` — new Planned deployment for `application` + `deployment_date` (the name `DEP-YYYY-NNN` is generated). CRs and tickets are optional.
+  - `assign` / `unassign` — needs `deployment_name` and at least one CR or ticket.
+- `remarks` is required; it's written to each CR's updates (`[Deployment] Added to …`) and each ticket's remarks.
+- Same rules as the Deployment Planning screen. Error codes: `OUT_OF_SCOPE`, `INVALID_DATE`, `DATE_OUT_OF_WINDOW` (today … 90 days), `SCHEDULE_EXISTS` (same application + date already Planned — use `assign`), `SCHEDULE_NOT_FOUND`, `SCHEDULE_LOCKED` (not Planned), `CR_NOT_FOUND`, `CR_DROPPED`, `CR_CLOSED`, `CR_UNOWNED`, `WRONG_APPLICATION`, `ALREADY_ASSIGNED`, `NOT_ASSIGNED`, `TICKET_NOT_FOUND`, `TICKET_CLOSED`, `REMARKS_REQUIRED`.
+- Completing, cancelling or re-dating a deployment stays a human action.
+- Log-only clients get `{status:"log_only", would_apply}`; live clients `{status:"applied", deployment_name, crs_changed, tickets_changed}`. History rows carry `change_source = 'ai'`.
+- Counts toward the client's daily call cap; `idempotency_key` replays like the update API.
+

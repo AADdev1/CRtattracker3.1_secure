@@ -35,6 +35,7 @@ import { Route as CrsCrNumberRouteImport } from './routes/crs.$crNumber'
 import { Route as TestCaseReviewCrNumberRouteImport } from './routes/test-case-review.$crNumber'
 import { Route as ApiAuthTokenRouteImport } from './routes/api.auth.token'
 import { Route as ApiV1CrsRouteImport } from './routes/api.v1.crs'
+import { Route as ApiV1DeploymentsRouteImport } from './routes/api.v1.deployments'
 import { Route as ApiV1RemindersRouteImport } from './routes/api.v1.reminders'
 import { Route as ApiV1CrsUpdateRouteImport } from './routes/api.v1.crs_.update'
 import { Route as ApiV1ScrumAgendaRouteImport } from './routes/api.v1.scrum.agenda'
@@ -172,6 +173,11 @@ const ApiV1CrsRoute = ApiV1CrsRouteImport.update({
   path: '/api/v1/crs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1DeploymentsRoute = ApiV1DeploymentsRouteImport.update({
+  id: '/api/v1/deployments',
+  path: '/api/v1/deployments',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1RemindersRoute = ApiV1RemindersRouteImport.update({
   id: '/api/v1/reminders',
   path: '/api/v1/reminders',
@@ -230,6 +236,7 @@ export interface FileRoutesByFullPath {
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/deployments': typeof ApiV1DeploymentsRoute
   '/api/v1/reminders': typeof ApiV1RemindersRoute
   '/api/v1/crs/update': typeof ApiV1CrsUpdateRoute
   '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
@@ -264,6 +271,7 @@ export interface FileRoutesByTo {
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/deployments': typeof ApiV1DeploymentsRoute
   '/api/v1/reminders': typeof ApiV1RemindersRoute
   '/api/v1/crs/update': typeof ApiV1CrsUpdateRoute
   '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
@@ -299,6 +307,7 @@ export interface FileRoutesById {
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
+  '/api/v1/deployments': typeof ApiV1DeploymentsRoute
   '/api/v1/reminders': typeof ApiV1RemindersRoute
   '/api/v1/crs_/update': typeof ApiV1CrsUpdateRoute
   '/api/v1/scrum/agenda': typeof ApiV1ScrumAgendaRoute
@@ -335,6 +344,7 @@ export interface FileRouteTypes {
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
+    | '/api/v1/deployments'
     | '/api/v1/reminders'
     | '/api/v1/crs/update'
     | '/api/v1/scrum/agenda'
@@ -369,6 +379,7 @@ export interface FileRouteTypes {
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
+    | '/api/v1/deployments'
     | '/api/v1/reminders'
     | '/api/v1/crs/update'
     | '/api/v1/scrum/agenda'
@@ -403,6 +414,7 @@ export interface FileRouteTypes {
     | '/test-case-review/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
+    | '/api/v1/deployments'
     | '/api/v1/reminders'
     | '/api/v1/crs_/update'
     | '/api/v1/scrum/agenda'
@@ -437,6 +449,7 @@ export interface RootRouteChildren {
   TestCaseReviewCrNumberRoute: typeof TestCaseReviewCrNumberRoute
   ApiAuthTokenRoute: typeof ApiAuthTokenRoute
   ApiV1CrsRoute: typeof ApiV1CrsRoute
+  ApiV1DeploymentsRoute: typeof ApiV1DeploymentsRoute
   ApiV1RemindersRoute: typeof ApiV1RemindersRoute
   ApiV1CrsUpdateRoute: typeof ApiV1CrsUpdateRoute
   ApiV1ScrumAgendaRoute: typeof ApiV1ScrumAgendaRoute
@@ -629,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1CrsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/deployments': {
+      id: '/api/v1/deployments'
+      path: '/api/v1/deployments'
+      fullPath: '/api/v1/deployments'
+      preLoaderRoute: typeof ApiV1DeploymentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/reminders': {
       id: '/api/v1/reminders'
       path: '/api/v1/reminders'
@@ -710,6 +730,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestCaseReviewCrNumberRoute: TestCaseReviewCrNumberRoute,
   ApiAuthTokenRoute: ApiAuthTokenRoute,
   ApiV1CrsRoute: ApiV1CrsRoute,
+  ApiV1DeploymentsRoute: ApiV1DeploymentsRoute,
   ApiV1RemindersRoute: ApiV1RemindersRoute,
   ApiV1CrsUpdateRoute: ApiV1CrsUpdateRoute,
   ApiV1ScrumAgendaRoute: ApiV1ScrumAgendaRoute,
