@@ -214,6 +214,11 @@ function ScrumView() {
               b && (
                 <>
                   <Badge variant="outline">Read-only</Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {b.snapshot === "saved"
+                      ? "Stage and dates as they were on this day."
+                      : "No snapshot for this day — stage and dates show current values."}
+                  </span>
                   <Button variant="link" className="h-auto p-0" onClick={() => setSelected(null)}>
                     Back to today
                   </Button>

@@ -263,7 +263,7 @@ export const getScrumBoard = createServerFn({ method: "GET" })
       discussionsByCr.set(r.cr_number, list);
     }
 
-    const rows = crs.map((cr) => {
+    const liveRows = crs.map((cr) => {
       const { row: statusRow, since } = cs.currentStatusSince(cr, statuses);
       const p = planners.get(cr.cr_number);
       const st = stage.computeStage(statusRow, cr.workflow_status, since, p);
@@ -292,6 +292,62 @@ export const getScrumBoard = createServerFn({ method: "GET" })
         })),
       };
     });
+
+    // Daily snapshot (scrum_board_snapshots): while the day is today, every
+    // view saves each active CR's row, so the last view of the day wins.
+    // A past day shows the rows as saved that day, with that day's points
+    // and notes; days before snapshots existed fall back to current values.
+    type LiveRow = (typeof liveRows)[number];
+    type SnapRow = Omit<LiveRow, "points" | "discussions" | "active">;
+    const toSnap = ({ points: _p, discussions: _d, active: _a, ...rest }: LiveRow): SnapRow => rest;
+    let rows: LiveRow[] = liveRows;
+    let snapshot: "live" | "saved" | "none" = isToday ? "live" : "none";
+    try {
+      if (isToday) {
+        const snapRows = liveRows
+          .filter((r) => r.active)
+          .map((r) => ({
+            scrum_date: data.date,
+            cr_number: r.crNumber,
+            row_data: toSnap(r),
+            captured_at: new Date().toISOString(),
+          }));
+        for (const part of chunkRows(snapRows, 200)) {
+          const { error } = await d.db
+            .from("scrum_board_snapshots")
+            .upsert(part, { onConflict: "scrum_date,cr_number" });
+          if (error) throw error;
+        }
+      } else {
+        const { data: snaps, error } = await d.db
+          .from("scrum_board_snapshots")
+          .select("cr_number, row_data")
+          .eq("scrum_date", data.date);
+        if (error) throw error;
+        const saved = (snaps ?? []) as { cr_number: string; row_data: SnapRow }[];
+        if (saved.length) {
+          snapshot = "saved";
+          const savedSet = new Set(saved.map((x) => x.cr_number));
+          rows = [
+            ...saved.map((x) => ({
+              ...x.row_data,
+              active: true,
+              points: pointsByCr.get(x.cr_number) ?? [],
+              discussions: discussionsByCr.get(x.cr_number) ?? [],
+            })),
+            // CRs with points/notes that day that weren't in the snapshot.
+            ...liveRows.filter(
+              (r) => !savedSet.has(r.crNumber) && (r.points.length || r.discussions.length),
+            ),
+          ];
+        }
+      }
+    } catch (e) {
+      // Snapshot table missing (SQL not run yet) or unreachable: the board
+      // still works on current values.
+      console.warn("scrum snapshot skipped:", e instanceof Error ? e.message : e);
+    }
+
     rows.sort(
       (a, b) =>
         stage.PHASE_ORDER.indexOf(a.stage.phase) - stage.PHASE_ORDER.indexOf(b.stage.phase) ||
@@ -307,8 +363,15 @@ export const getScrumBoard = createServerFn({ method: "GET" })
       canWrite: canWrite && isToday && scrum?.status !== "locked",
       rows,
       generalPoints,
+      snapshot,
     };
   });
+
+function chunkRows<T>(list: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
 
 /** Everything about one CR, for the popup opened from the CR number. */
 export const getScrumCrDetail = createServerFn({ method: "GET" })
