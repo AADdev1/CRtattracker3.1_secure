@@ -3,25 +3,15 @@
 // history). Server side: src/lib/prod-support.functions.ts.
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
-import Papa from "papaparse";
-import { toast } from "sonner";
 import { Plus, Search, Upload } from "lucide-react";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -40,15 +30,10 @@ import {
 import { cn } from "@/lib/utils";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
-import {
-  TICKET_DONE_STATUSES,
-  TICKET_PRIORITIES,
-  TICKET_STATUSES,
-  parseTicketRows,
-  type ParsedRow,
-} from "@/lib/prod-support";
-import { importTickets, listTickets } from "@/lib/prod-support.functions";
+import { TICKET_DONE_STATUSES, TICKET_PRIORITIES, TICKET_STATUSES } from "@/lib/prod-support";
+import { listTickets } from "@/lib/prod-support.functions";
 import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
+import { TicketImportDialog } from "@/components/ticket-import-dialog";
 
 export const Route = createFileRoute("/production-support")({
   head: () => ({ meta: [{ title: "Production Support · Kpisavvy" }] }),
@@ -245,7 +230,7 @@ function TicketsView() {
           setOpenId(id);
         }}
       />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} />
+      <TicketImportDialog open={importing} onClose={() => setImporting(false)} />
     </AppShell>
   );
 }
@@ -283,95 +268,5 @@ function TicketRowView({ t, onOpen }: { t: ListedTicket; onOpen: () => void }) {
         {t.deployment ? `${t.deployment.name} · ${fmtDate(t.deployment.date)}` : "—"}
       </TableCell>
     </TableRow>
-  );
-}
-
-// ─────────────────────────── CSV import ───────────────────────────
-
-function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const fn = useServerFn(importTickets);
-  const [rows, setRows] = useState<ParsedRow[] | null>(null);
-  const [fileName, setFileName] = useState("");
-  useEffect(() => {
-    if (!open) {
-      setRows(null);
-      setFileName("");
-    }
-  }, [open]);
-  const good = (rows ?? []).filter((r) => r.ticket);
-  const bad = (rows ?? []).filter((r) => r.error);
-  const run = useMutation({
-    mutationFn: () => fn({ data: { rows: good.map((r) => r.ticket!) } }),
-    onSuccess: (r) => {
-      toast.success(`Imported: ${r.created} new, ${r.updated} updated`);
-      qc.invalidateQueries({ queryKey: ["prod-tickets"] });
-      onClose();
-    },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Import failed"),
-  });
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Import tickets from CSV</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3 text-sm">
-          <p className="text-muted-foreground">
-            One row per ticket, first row = headers. Required: <b>Ticket Number</b>, <b>Title</b>.
-            Optional: Description, Application, Priority (Critical/High/Medium/Low or P1–P4),
-            Status, Assigned To, Raised Date, Target Date, Issue, RCA, Temporary Solution, Permanent
-            Solution, SIT Testing, Deployment (each step can have a “… Date” column). Existing
-            ticket numbers are updated; new ones are created. Dates: YYYY-MM-DD, DD-MM-YYYY,
-            DD/MM/YYYY or DD-MMM-YYYY.
-          </p>
-          <Input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              setFileName(f.name);
-              Papa.parse<Record<string, string>>(f, {
-                header: true,
-                skipEmptyLines: true,
-                complete: (res) => setRows(parseTicketRows(res.data)),
-                error: (err) => toast.error(err.message),
-              });
-            }}
-          />
-          {rows && (
-            <div className="space-y-2">
-              <p>
-                {fileName}: <b>{good.length}</b> rows ready
-                {bad.length > 0 && (
-                  <>
-                    , <b className="text-red-600">{bad.length}</b> with problems (skipped)
-                  </>
-                )}
-                .
-              </p>
-              {bad.length > 0 && (
-                <ul className="max-h-40 overflow-y-auto rounded border p-2 text-xs text-red-700 dark:text-red-300">
-                  {bad.slice(0, 100).map((r) => (
-                    <li key={r.line}>
-                      Line {r.line}: {r.error}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!good.length || run.isPending} onClick={() => run.mutate()}>
-            Import {good.length || ""} tickets
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

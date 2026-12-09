@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { endOfMonth, format, startOfMonth } from "date-fns";
 import { toast } from "sonner";
-import { AlarmClock, CalendarDays, CheckCircle2, Plus, Search } from "lucide-react";
+import { AlarmClock, CalendarDays, CheckCircle2, Plus, Search, Upload } from "lucide-react";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
+import { TicketImportDialog } from "@/components/ticket-import-dialog";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import { PHASE_LABEL, PHASE_ORDER, type ScrumPhase } from "@/lib/scrum-stage";
@@ -132,6 +133,10 @@ function ScrumView() {
   const [onlyWithItems, setOnlyWithItems] = useState(false);
   const [detailCr, setDetailCr] = useState<string | null>(null);
   const [detailTicket, setDetailTicket] = useState<string | null>(null);
+  const [newTicket, setNewTicket] = useState(false);
+  const [importingTickets, setImportingTickets] = useState(false);
+  const { role } = useAppUser();
+  const canAddTickets = role === "PMO" || role === "ITPM" || role === "BA";
 
   const days = useQuery({
     queryKey: ["scrum-days", toKey(month)],
@@ -322,11 +327,15 @@ function ScrumView() {
             </p>
           )}
 
-          {b && b.ticketsAvailable && (
+          {b && FEATURES.prodSupport && (
             <TicketsBoard
               tickets={b.tickets}
+              available={b.ticketsAvailable}
               date={b.date}
               canWrite={b.canWrite}
+              canAdd={b.isToday && canAddTickets}
+              onAdd={() => setNewTicket(true)}
+              onImport={() => setImportingTickets(true)}
               search={search}
               onlyWithItems={onlyWithItems}
               onOpen={setDetailTicket}
@@ -338,6 +347,16 @@ function ScrumView() {
         </div>
       </PageBody>
       <CrDetailDialog crNumber={detailCr} onClose={() => setDetailCr(null)} />
+      {newTicket && (
+        <TicketDialog
+          ticketId={null}
+          open
+          canWrite
+          onClose={() => setNewTicket(false)}
+          onCreated={() => setNewTicket(false)}
+        />
+      )}
+      <TicketImportDialog open={importingTickets} onClose={() => setImportingTickets(false)} />
       {detailTicket && (
         <TicketDialog
           ticketId={detailTicket}
@@ -654,15 +673,23 @@ type TicketRow = Board["tickets"][number];
 
 function TicketsBoard({
   tickets,
+  available,
   date,
   canWrite,
+  canAdd,
+  onAdd,
+  onImport,
   search,
   onlyWithItems,
   onOpen,
 }: {
   tickets: TicketRow[];
+  available: boolean;
   date: string;
   canWrite: boolean;
+  canAdd: boolean;
+  onAdd: () => void;
+  onImport: () => void;
   search: string;
   onlyWithItems: boolean;
   onOpen: (id: string) => void;
@@ -678,109 +705,130 @@ function TicketsBoard({
   );
   return (
     <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Production Support Tickets</CardTitle>
-        <p className="text-xs text-muted-foreground">
-          Open tickets (everything except Closed). Click a ticket number for all its details.
-        </p>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 pb-3">
+        <div className="space-y-1.5">
+          <CardTitle className="text-base">Production Support Tickets</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Open tickets (everything except Closed). Click a ticket number for all its details.
+          </p>
+        </div>
+        {available && canAdd && (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={onImport}>
+              <Upload className="mr-1 size-4" /> Import CSV
+            </Button>
+            <Button size="sm" onClick={onAdd}>
+              <Plus className="mr-1 size-4" /> Add ticket
+            </Button>
+          </div>
+        )}
       </CardHeader>
-      <CardContent className="p-0">
-        <Table className="table-fixed">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[32%] px-5">Ticket</TableHead>
-              <TableHead className="w-[34%] border-l px-5">Points to Discuss</TableHead>
-              <TableHead className="w-[34%] border-l px-5">Discussion Notes</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shown.length === 0 && (
+      {!available ? (
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Tickets aren&apos;t set up in the database yet. Run the 10-Dec Supabase SQL script
+            (production support tables) and they&apos;ll appear here.
+          </p>
+        </CardContent>
+      ) : (
+        <CardContent className="p-0">
+          <Table className="table-fixed">
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={3} className="py-6 text-center text-muted-foreground">
-                  {tickets.length ? "No tickets match." : "No open tickets."}
-                </TableCell>
+                <TableHead className="w-[32%] px-5">Ticket</TableHead>
+                <TableHead className="w-[34%] border-l px-5">Points to Discuss</TableHead>
+                <TableHead className="w-[34%] border-l px-5">Discussion Notes</TableHead>
               </TableRow>
-            )}
-            {shown.map((t) => {
-              const overdue = t.targetDate && t.targetDate < date && t.active;
-              return (
-                <TableRow key={t.ticketId} className="align-top">
-                  <TableCell className="space-y-1.5 px-5 py-4 align-top">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <button
-                        type="button"
-                        className="text-base font-semibold text-primary underline-offset-2 hover:underline"
-                        onClick={() => onOpen(t.ticketId)}
-                      >
-                        {t.ticketNumber}
-                      </button>
-                      <span
-                        className={cn(
-                          "rounded px-1.5 py-0.5 text-[11px] font-medium",
-                          PRIORITY_STYLE[t.priority],
-                        )}
-                      >
-                        {t.priority}
-                      </span>
-                      {!t.active && (
-                        <Badge variant="outline" className="text-[10px]">
-                          closed
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-sm font-medium">{t.title}</div>
-                    {t.description && (
-                      <div
-                        className="line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground"
-                        title={t.description}
-                      >
-                        {t.description}
-                      </div>
-                    )}
-                    <div className="text-sm">{t.status}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {[
-                        t.application,
-                        t.assignedTo && `Assigned ${t.assignedTo}`,
-                        t.raisedDate && `Raised ${fmtDate(t.raisedDate)}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                    {t.targetDate && (
-                      <div className={cn("text-sm", overdue && "font-medium text-red-600")}>
-                        Target {fmtDate(t.targetDate)}
-                        {overdue ? " (overdue)" : ""}
-                      </div>
-                    )}
-                    {t.deploymentDate && (
-                      <div className="text-[11px] text-muted-foreground">
-                        Deployment {fmtDate(t.deploymentDate)}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="border-l px-5 py-4 align-top">
-                    <PointsCell
-                      points={t.points as Point[]}
-                      ticketId={t.ticketId}
-                      date={date}
-                      canWrite={canWrite}
-                    />
-                  </TableCell>
-                  <TableCell className="border-l px-5 py-4 align-top">
-                    <DiscussionCell
-                      discussions={t.discussions}
-                      ticketId={t.ticketId}
-                      date={date}
-                      canWrite={canWrite}
-                    />
+            </TableHeader>
+            <TableBody>
+              {shown.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={3} className="py-6 text-center text-muted-foreground">
+                    {tickets.length ? "No tickets match." : "No open tickets."}
                   </TableCell>
                 </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
+              )}
+              {shown.map((t) => {
+                const overdue = t.targetDate && t.targetDate < date && t.active;
+                return (
+                  <TableRow key={t.ticketId} className="align-top">
+                    <TableCell className="space-y-1.5 px-5 py-4 align-top">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <button
+                          type="button"
+                          className="text-base font-semibold text-primary underline-offset-2 hover:underline"
+                          onClick={() => onOpen(t.ticketId)}
+                        >
+                          {t.ticketNumber}
+                        </button>
+                        <span
+                          className={cn(
+                            "rounded px-1.5 py-0.5 text-[11px] font-medium",
+                            PRIORITY_STYLE[t.priority],
+                          )}
+                        >
+                          {t.priority}
+                        </span>
+                        {!t.active && (
+                          <Badge variant="outline" className="text-[10px]">
+                            closed
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-sm font-medium">{t.title}</div>
+                      {t.description && (
+                        <div
+                          className="line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground"
+                          title={t.description}
+                        >
+                          {t.description}
+                        </div>
+                      )}
+                      <div className="text-sm">{t.status}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {[
+                          t.application,
+                          t.assignedTo && `Assigned ${t.assignedTo}`,
+                          t.raisedDate && `Raised ${fmtDate(t.raisedDate)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                      {t.targetDate && (
+                        <div className={cn("text-sm", overdue && "font-medium text-red-600")}>
+                          Target {fmtDate(t.targetDate)}
+                          {overdue ? " (overdue)" : ""}
+                        </div>
+                      )}
+                      {t.deploymentDate && (
+                        <div className="text-[11px] text-muted-foreground">
+                          Deployment {fmtDate(t.deploymentDate)}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="border-l px-5 py-4 align-top">
+                      <PointsCell
+                        points={t.points as Point[]}
+                        ticketId={t.ticketId}
+                        date={date}
+                        canWrite={canWrite}
+                      />
+                    </TableCell>
+                    <TableCell className="border-l px-5 py-4 align-top">
+                      <DiscussionCell
+                        discussions={t.discussions}
+                        ticketId={t.ticketId}
+                        date={date}
+                        canWrite={canWrite}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      )}
     </Card>
   );
 }
