@@ -17,6 +17,7 @@ import { istDateKey, toIstIso } from "@/lib/ist-time";
 import { loadScrumSettings } from "@/lib/scrum-settings.server";
 import {
   applicationsForCrs,
+  loadScrumDiscussions,
   bucketize,
   getScrumSession,
   loadOpenPoints,
@@ -134,7 +135,24 @@ export async function runGetNotes(ctx: EndpointContext): Promise<EndpointResult>
   const date = ctx.url.searchParams.get("date") ?? istDateKey();
   if (!parseIsoDateKey(date)) return bad("date must be YYYY-MM-DD");
   const session = await getScrumSession(ctx.db, date);
-  return { status: 200, body: notesResponse(date, session), scrumDate: date };
+  // Per-CR discussion notes typed on the Scrum board that day (remarks
+  // tagged "[Scrum date]"), limited to the client's applications.
+  const list = await loadScrumDiscussions(ctx.db, date);
+  const apps = await applicationsForCrs(ctx.db, [...new Set(list.map((r) => r.cr_number))]);
+  const allowed = new Set(ctx.client.allowed_applications);
+  const crDiscussions = list
+    .filter((r) => allowed.has(apps.get(r.cr_number) ?? ""))
+    .map((r) => ({
+      cr_number: r.cr_number,
+      text: r.text,
+      by: r.by,
+      at: toIstIso(r.at),
+    }));
+  return {
+    status: 200,
+    body: { ...notesResponse(date, session), cr_discussions: crDiscussions },
+    scrumDate: date,
+  };
 }
 
 // GET /api/v1/scrum/agenda?bucket=all|dev|itpm|tester   (also /api/v1/scrum/pending)

@@ -184,3 +184,60 @@ export async function loadActionsForScrum(
   if (error) throw new Error(error.message);
   return (data ?? []) as FieldChangeRow[];
 }
+
+export interface ScrumDiscussionRow {
+  id: string;
+  table: "cr_planner_remarks" | "cr_updates";
+  cr_number: string;
+  text: string;
+  by: string;
+  at: string;
+}
+
+/**
+ * Discussion notes typed on the Scrum board for a day: one per CR per day,
+ * stored as a remark tagged "[Scrum YYYY-MM-DD] …" — in the CR Planner
+ * remarks log when the CR is in the planner (so it shows there), otherwise
+ * in the CR Repository updates log.
+ */
+export async function loadScrumDiscussions(
+  db: SupabaseClient,
+  date: string,
+  crNumber?: string,
+): Promise<ScrumDiscussionRow[]> {
+  const tag = `[Scrum ${date}]`;
+  const q = (table: "cr_planner_remarks" | "cr_updates", col: "remark_text" | "update_text") => {
+    let query = db
+      .from(table)
+      .select(`id, cr_number, ${col}, created_by, created_at`)
+      .like(col, `${tag}%`)
+      .order("created_at", { ascending: true });
+    if (crNumber) query = query.eq("cr_number", crNumber);
+    return query;
+  };
+  const [planner, updates] = await Promise.all([
+    q("cr_planner_remarks", "remark_text"),
+    q("cr_updates", "update_text"),
+  ]);
+  if (planner.error) throw new Error(planner.error.message);
+  if (updates.error) throw new Error(updates.error.message);
+  type R = Record<string, string>;
+  return [
+    ...((planner.data ?? []) as unknown as R[]).map((r) => ({
+      id: r.id,
+      table: "cr_planner_remarks" as const,
+      cr_number: r.cr_number,
+      text: r.remark_text.slice(tag.length).trim(),
+      by: r.created_by,
+      at: r.created_at,
+    })),
+    ...((updates.data ?? []) as unknown as R[]).map((r) => ({
+      id: r.id,
+      table: "cr_updates" as const,
+      cr_number: r.cr_number,
+      text: r.update_text.slice(tag.length).trim(),
+      by: r.created_by,
+      at: r.created_at,
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+}

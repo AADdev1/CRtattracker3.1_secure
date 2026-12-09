@@ -49,7 +49,7 @@ Every call is written to `ai_api_log`: fetch calls, writes, rejections and auth 
 |---|---|---|
 | GET | `/api/v1/crs?cr_numbers=12345,12890` | Current state of specific CRs. A `CR` prefix is accepted. |
 | GET | `/api/v1/crs?application=RAS&open_only=true` | Every (open) CR of an application |
-| GET | `/api/v1/scrum/notes?date=YYYY-MM-DD` | That day's notes. An empty day returns `200` with `notes_lines: []` |
+| GET | `/api/v1/scrum/notes?date=YYYY-MM-DD` | That day's general notes (`notes_raw`, `notes_lines`) plus `cr_discussions: [{cr_number, text, by, at}]` — the per-CR Discussion Notes typed on the Scrum board (stored as remarks tagged `[Scrum YYYY-MM-DD]`). An empty day returns `200` with empty lists |
 | GET | `/api/v1/scrum/agenda?bucket=all\|dev\|itpm\|tester` | Open points by bucket (the 10:30 agenda). Also at `/api/v1/scrum/pending` |
 | GET | `/api/v1/reminders?state=all\|overdue\|due_today\|upcoming` | Milestone reminders |
 | POST | `/api/v1/crs/update` | Batch CR updates, all-or-nothing |

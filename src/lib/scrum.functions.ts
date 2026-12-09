@@ -161,6 +161,240 @@ export const getScrumDay = createServerFn({ method: "GET" })
     };
   });
 
+/**
+ * The Scrum board for one day: one row per active CR (not dropped, not
+ * deployed/closed) with its current stage, the points to discuss and the
+ * discussion notes recorded that day. A past day also lists CRs that had
+ * points or notes that day even if they have since closed.
+ *
+ * Discussion notes are remarks tagged "[Scrum YYYY-MM-DD] …" (see
+ * saveScrumDiscussion), so they also show in the CR's remarks history.
+ */
+export const getScrumBoard = createServerFn({ method: "GET" })
+  .validator(validated(z.object({ date: dateKey })))
+  .handler(async ({ data }) => {
+    const session = await assertScrumViewer();
+    const d = await deps();
+    const [cs, rem, settingsMod, holidaysMod, stage] = await Promise.all([
+      import("@/lib/ai-api/cr-state.server"),
+      import("@/lib/ai-api/reminders.server"),
+      import("@/lib/scrum-settings.server"),
+      import("@/lib/holidays.server"),
+      import("@/lib/scrum-stage"),
+    ]);
+    const today = d.istDateKey();
+    const isToday = data.date === today;
+
+    const [activeCrs, statuses, points, discussionRows, scrum] = await Promise.all([
+      cs.loadCrsByApplications(d.db, null, true),
+      cs.loadStatuses(d.db),
+      d.loadPointsForDay(d.db, data.date),
+      d.loadScrumDiscussions(d.db, data.date),
+      d.getScrumSession(d.db, data.date),
+    ]);
+
+    // Past days: add CRs that had points/notes that day but are no longer active.
+    const activeSet = new Set(activeCrs.map((c) => c.cr_number));
+    const extra = [
+      ...new Set(
+        [...points.map((p) => p.cr_number), ...discussionRows.map((r) => r.cr_number)].filter(
+          (n): n is string => !!n && !activeSet.has(n),
+        ),
+      ),
+    ];
+    const extraCrs = extra.length ? await cs.loadCrsByNumbers(d.db, extra) : [];
+    const crs = [...activeCrs, ...extraCrs.filter((c) => c.is_dropped !== true)];
+    const crNumbers = crs.map((c) => c.cr_number);
+    const planners = await cs.loadPlanners(d.db, crNumbers);
+
+    // Milestone reminders (today only — they are computed live).
+    const remindersByCr = new Map<string, ReturnType<typeof rem.sortReminders>>();
+    if (isToday) {
+      const withPlanner = activeCrs.filter((c) => planners.has(c.cr_number));
+      const [settings, holidays, remarks] = await Promise.all([
+        settingsMod.loadScrumSettings(d.db),
+        holidaysMod.loadHolidaySet(d.db),
+        cs.loadRemarks(
+          d.db,
+          withPlanner.map((c) => c.cr_number),
+        ),
+      ]);
+      for (const cr of withPlanner) {
+        const list = rem.computeRemindersForCr(
+          cr,
+          planners.get(cr.cr_number)!,
+          remarks.get(cr.cr_number) ?? [],
+          statuses,
+          settings,
+          holidays,
+          today,
+        );
+        if (list.length) remindersByCr.set(cr.cr_number, rem.sortReminders(list));
+      }
+    }
+
+    const toPoint = (p: (typeof points)[number]) => ({
+      id: p.id,
+      crNumber: p.cr_number,
+      bucket: p.bucket,
+      text: p.point_text,
+      owner: p.owner,
+      state: p.closed_on && p.closed_on <= data.date ? ("closed" as const) : ("open" as const),
+      openedOn: p.opened_on,
+      closedOn: p.closed_on,
+      source: p.source,
+      createdBy: p.created_by,
+      closedBy: p.closed_by,
+    });
+    const pointsByCr = new Map<string, ReturnType<typeof toPoint>[]>();
+    const generalPoints: ReturnType<typeof toPoint>[] = [];
+    for (const p of points) {
+      const dto = toPoint(p);
+      if (!p.cr_number) generalPoints.push(dto);
+      else pointsByCr.set(p.cr_number, [...(pointsByCr.get(p.cr_number) ?? []), dto]);
+    }
+    const discussionsByCr = new Map<
+      string,
+      { id: string; text: string; by: string; at: string }[]
+    >();
+    for (const r of discussionRows) {
+      const list = discussionsByCr.get(r.cr_number) ?? [];
+      list.push({ id: r.id, text: r.text, by: r.by, at: r.at });
+      discussionsByCr.set(r.cr_number, list);
+    }
+
+    const rows = crs.map((cr) => {
+      const { row: statusRow, since } = cs.currentStatusSince(cr, statuses);
+      const p = planners.get(cr.cr_number);
+      const st = stage.computeStage(statusRow, cr.workflow_status, since, p);
+      return {
+        crNumber: cr.cr_number,
+        title: cr.title,
+        application: cr.application,
+        itpm: cr.itpm,
+        ba: cr.ba,
+        tester: cr.tester ?? null,
+        devResource: p?.dev_resource ?? null,
+        crSize: cr.cr_size,
+        statusCode: statusRow?.code ?? cr.workflow_status,
+        statusOrder: statusRow?.sort_order ?? 0,
+        stage: st,
+        active: activeSet.has(cr.cr_number),
+        points: pointsByCr.get(cr.cr_number) ?? [],
+        discussions: discussionsByCr.get(cr.cr_number) ?? [],
+        reminders: (remindersByCr.get(cr.cr_number) ?? []).map((r) => ({
+          field: r.field,
+          label: r.field_label,
+          date: r.date,
+          state: r.state,
+          message: r.message,
+          hasRemarkSinceDue: r.has_remark_since_due,
+        })),
+      };
+    });
+    rows.sort(
+      (a, b) =>
+        stage.PHASE_ORDER.indexOf(a.stage.phase) - stage.PHASE_ORDER.indexOf(b.stage.phase) ||
+        b.statusOrder - a.statusOrder ||
+        a.crNumber.localeCompare(b.crNumber, undefined, { numeric: true }),
+    );
+
+    const canWrite = session.role === "PMO" || session.role === "ITPM" || session.role === "BA";
+    return {
+      date: data.date,
+      today,
+      isToday,
+      canWrite: canWrite && isToday && scrum?.status !== "locked",
+      rows,
+      generalPoints,
+    };
+  });
+
+/** Everything about one CR, for the popup opened from the CR number. */
+export const getScrumCrDetail = createServerFn({ method: "GET" })
+  .validator(validated(z.object({ crNumber: text })))
+  .handler(async ({ data }) => {
+    await assertScrumViewer();
+    const d = await deps();
+    const cs = await import("@/lib/ai-api/cr-state.server");
+    const [crRows, statuses] = await Promise.all([
+      cs.loadCrsByNumbers(d.db, [data.crNumber]),
+      cs.loadStatuses(d.db),
+    ]);
+    const cr = crRows[0];
+    if (!cr) throw new Error(`CR ${data.crNumber} not found`);
+    const [plannerRes, remarks, pointsRes, historyRes] = await Promise.all([
+      d.db.from("cr_planner").select("*").eq("cr_number", cr.cr_number).maybeSingle(),
+      cs.loadRemarks(d.db, [cr.cr_number]),
+      d.db
+        .from("scrum_points")
+        .select("id, point_text, bucket, owner, state, opened_on, closed_on, source, created_by")
+        .eq("cr_number", cr.cr_number)
+        .order("opened_on", { ascending: false })
+        .limit(30),
+      d.db
+        .from("cr_field_history")
+        .select(
+          "id, table_name, field_name, old_value, new_value, changed_by, change_source, changed_at",
+        )
+        .eq("cr_number", cr.cr_number)
+        .order("changed_at", { ascending: false })
+        .limit(50),
+    ]);
+    for (const r of [plannerRes, pointsRes, historyRes])
+      if (r.error) throw new Error(r.error.message);
+
+    // Status timeline from the s##_* timestamp columns.
+    const timeline = statuses
+      .map((s) => ({ code: s.code, label: s.label, at: String(cr[s.db_column] ?? "") }))
+      .filter((t) => !!t.at)
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const statusRow = cs.currentStatusSince(cr, statuses).row;
+    type Scalar = string | number | boolean | null;
+    const scalar = (v: unknown): Scalar =>
+      v == null || typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+        ? ((v ?? null) as Scalar)
+        : String(v);
+    const fields: Record<string, Scalar> = {};
+    for (const [k, v] of Object.entries(cr)) if (!/^s\d/.test(k)) fields[k] = scalar(v);
+    let plannerFields: Record<string, Scalar> | null = null;
+    if (plannerRes.data) {
+      plannerFields = {};
+      for (const [k, v] of Object.entries(plannerRes.data as Record<string, unknown>))
+        plannerFields[k] = scalar(v);
+    }
+
+    return {
+      crNumber: cr.cr_number,
+      statusLabel: statusRow?.label ?? cr.workflow_status,
+      cr: fields,
+      planner: plannerFields,
+      timeline,
+      remarks: (remarks.get(cr.cr_number) ?? []).slice(0, 30),
+      points: (pointsRes.data ?? []) as {
+        id: string;
+        point_text: string;
+        bucket: string;
+        owner: string | null;
+        state: string;
+        opened_on: string;
+        closed_on: string | null;
+        source: string;
+        created_by: string | null;
+      }[],
+      history: (historyRes.data ?? []) as {
+        id: string;
+        table_name: string;
+        field_name: string;
+        old_value: string | null;
+        new_value: string | null;
+        changed_by: string | null;
+        change_source: string;
+        changed_at: string;
+      }[],
+    };
+  });
+
 /** Milestone reminders as of today (every application — the scrum is team-wide). */
 export const getScrumReminders = createServerFn({ method: "GET" }).handler(async () => {
   await assertScrumViewer();
@@ -253,6 +487,82 @@ export const closeScrumPoint = createServerFn({ method: "POST" })
       .select("id");
     if (error) throw new Error(error.message);
     if (!rows || rows.length === 0) throw new Error("Point not found or already closed");
+    return { ok: true as const };
+  });
+
+/**
+ * Saves the discussion note for a CR on today's scrum ("Discussion Notes"
+ * column) — one note per CR per day: saving again replaces it, saving it
+ * empty removes it. Stored as a remark tagged "[Scrum YYYY-MM-DD]": in the
+ * CR Planner remarks log (and as the planner's current remark) when the CR
+ * is in the planner, otherwise in the CR Repository updates log. Either
+ * way it shows in the CR's remarks history and the AI reads it.
+ */
+export const saveScrumDiscussion = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ crNumber: text, date: dateKey, note: z.string().max(2000) })))
+  .handler(async ({ data }) => {
+    const { userName } = await assertScrumWriter();
+    const d = await deps();
+    if (data.date !== d.istDateKey())
+      throw new Error("Discussion notes can only be edited on the day of the scrum");
+    const note = data.note.trim();
+    const existingSession = await d.getScrumSession(d.db, data.date);
+    if (existingSession?.status === "locked") throw new Error("This scrum is locked");
+    const { data: cr, error: crErr } = await d.db
+      .from("crs")
+      .select("cr_number")
+      .eq("cr_number", data.crNumber)
+      .maybeSingle();
+    if (crErr) throw new Error(crErr.message);
+    if (!cr) throw new Error("CR not found");
+    const { data: planner, error: pErr } = await d.db
+      .from("cr_planner")
+      .select("planner_id")
+      .eq("cr_number", data.crNumber)
+      .maybeSingle();
+    if (pErr) throw new Error(pErr.message);
+
+    const { scrumTag } = await import("@/lib/scrum-stage");
+    const tagged = `${scrumTag(data.date)} ${note}`;
+    const [existing] = await d.loadScrumDiscussions(d.db, data.date, data.crNumber);
+    const col = (t: string) => (t === "cr_planner_remarks" ? "remark_text" : "update_text");
+
+    if (existing) {
+      if (!note) {
+        const { error } = await d.db.from(existing.table).delete().eq("id", existing.id);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await d.db
+          .from(existing.table)
+          .update({ [col(existing.table)]: tagged })
+          .eq("id", existing.id);
+        if (error) throw new Error(error.message);
+      }
+    } else if (note) {
+      await d.ensureScrumSession(d.db, data.date);
+      const table = planner ? "cr_planner_remarks" : "cr_updates";
+      const { error } = await d.db
+        .from(table)
+        .insert({ cr_number: data.crNumber, [col(table)]: tagged, created_by: userName });
+      if (error) throw new Error(error.message);
+    } else {
+      return { ok: true as const };
+    }
+
+    // Keep the planner's "current remark" in step, as addPlannerRemark does.
+    if (planner && note) {
+      const { auditedAdminClient } = await import("@/lib/audited-db.server");
+      const adb = await auditedAdminClient(userName, "manual");
+      const { error } = await adb
+        .from("cr_planner")
+        .update({
+          remarks: tagged,
+          modified_by: userName,
+          modified_at: new Date().toISOString(),
+        } as never)
+        .eq("cr_number", data.crNumber);
+      if (error) throw new Error(error.message);
+    }
     return { ok: true as const };
   });
 

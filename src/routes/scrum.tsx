@@ -1,13 +1,18 @@
-// Scrum page — one place to write the day's scrum notes, see the agenda
-// and reminders, and see exactly what the AI changed from those notes.
+// Scrum page — the daily scrum as a board: one row per active CR with
+//   CR details        CR no. (click → popup with everything), name, current
+//                     stage, stage start ↔ end, next phase start, reminders
+//   Points to Discuss open points for the CR (close with ✓, add new)
+//   Discussion Notes  what was discussed/decided in the scrum that day
+// plus general points (not tied to a CR), the day's general notes, and the
+// actions taken (field changes tagged with the scrum date).
 // Server side: src/lib/scrum.functions.ts.
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { endOfMonth, format, startOfMonth } from "date-fns";
 import { toast } from "sonner";
-import { AlarmClock, CheckCircle2, Plus } from "lucide-react";
+import { AlarmClock, CalendarDays, CheckCircle2, Plus, Search } from "lucide-react";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,6 +20,9 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -33,13 +41,15 @@ import {
 import { cn } from "@/lib/utils";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
+import { PHASE_LABEL, PHASE_ORDER, type ScrumPhase } from "@/lib/scrum-stage";
 import {
-  addDelayReason,
   addScrumPoint,
   closeScrumPoint,
+  getScrumBoard,
+  getScrumCrDetail,
   getScrumDay,
-  getScrumReminders,
   listScrumDays,
+  saveScrumDiscussion,
   saveScrumNotes,
 } from "@/lib/scrum.functions";
 
@@ -48,15 +58,36 @@ export const Route = createFileRoute("/scrum")({
   component: ScrumPage,
 });
 
+type Board = Awaited<ReturnType<typeof getScrumBoard>>;
+type Row = Board["rows"][number];
+type Point = Row["points"][number];
 type Day = Awaited<ReturnType<typeof getScrumDay>>;
-type Point = Day["agenda"][number];
-type Reminder = Awaited<ReturnType<typeof getScrumReminders>>["reminders"][number];
+type Detail = Awaited<ReturnType<typeof getScrumCrDetail>>;
+type DetailPoint = {
+  id: string;
+  point_text: string;
+  bucket: string;
+  state: string;
+  opened_on: string;
+  closed_on: string | null;
+  created_by: string | null;
+};
+type DetailHistory = {
+  id: string;
+  field_name: string;
+  old_value: string | null;
+  new_value: string | null;
+  changed_by: string | null;
+  change_source: string;
+  changed_at: string;
+};
 
 const BUCKETS = [
   { key: "dev", label: "Dev" },
   { key: "itpm", label: "ITPM" },
   { key: "tester", label: "Tester" },
 ] as const;
+type BucketKey = (typeof BUCKETS)[number]["key"];
 
 function toKey(d: Date) {
   return format(d, "yyyy-MM-dd");
@@ -66,6 +97,14 @@ function fromKey(k: string) {
 }
 function fmtDay(k: string) {
   return format(fromKey(k), "EEE dd-MMM-yyyy");
+}
+function fmtDate(v: string | null | undefined) {
+  if (!v) return "—";
+  const k = String(v).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? format(fromKey(k), "dd-MMM-yy") : String(v);
+}
+function fmtTime(v: string) {
+  return format(new Date(v), "HH:mm");
 }
 
 function ScrumPage() {
@@ -81,9 +120,15 @@ function ScrumPage() {
 
 function ScrumView() {
   const listDaysFn = useServerFn(listScrumDays);
-  const getDayFn = useServerFn(getScrumDay);
+  const boardFn = useServerFn(getScrumBoard);
+  const dayFn = useServerFn(getScrumDay);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [selected, setSelected] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [phase, setPhase] = useState<"all" | ScrumPhase>("all");
+  const [onlyWithItems, setOnlyWithItems] = useState(false);
+  const [detailCr, setDetailCr] = useState<string | null>(null);
 
   const days = useQuery({
     queryKey: ["scrum-days", toKey(month)],
@@ -93,218 +138,311 @@ function ScrumView() {
   const today = days.data?.today ?? null;
   const date = selected ?? today;
 
+  const board = useQuery({
+    queryKey: ["scrum-board", date],
+    queryFn: () => boardFn({ data: { date: date! } }),
+    enabled: !!date,
+  });
   const day = useQuery({
     queryKey: ["scrum-day", date],
-    queryFn: () => getDayFn({ data: { date: date! } }),
+    queryFn: () => dayFn({ data: { date: date! } }),
     enabled: !!date,
   });
 
   const scrumDays = useMemo(() => (days.data?.days ?? []).map((d) => fromKey(d.date)), [days.data]);
 
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (board.data?.rows ?? []).filter((r) => {
+      if (phase !== "all" && r.stage.phase !== phase) return false;
+      if (onlyWithItems && !r.points.length && !r.discussions.length && !r.reminders.length)
+        return false;
+      if (!q) return true;
+      return [r.crNumber, r.title, r.itpm, r.ba, r.devResource, r.stage.stageLabel]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [board.data, search, phase, onlyWithItems]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<ScrumPhase, Row[]>();
+    for (const r of rows) map.set(r.stage.phase, [...(map.get(r.stage.phase) ?? []), r]);
+    return PHASE_ORDER.filter((p) => map.has(p)).map((p) => ({ phase: p, rows: map.get(p)! }));
+  }, [rows]);
+
+  const b = board.data;
   return (
     <AppShell>
       <PageHeader
         title="Scrum"
-        description="Daily scrum notes, agenda, reminders, and what changed as a result."
+        description="Every active CR: where it stands, what to discuss, and what was discussed."
       />
       <PageBody>
-        <div className="grid gap-6 lg:grid-cols-[auto_1fr]">
-          <Card className="h-fit">
-            <CardContent className="p-2">
-              <Calendar
-                mode="single"
-                month={month}
-                onMonthChange={setMonth}
-                selected={date ? fromKey(date) : undefined}
-                onSelect={(d) => d && setSelected(toKey(d))}
-                modifiers={{ hasScrum: scrumDays }}
-                modifiersClassNames={{
-                  hasScrum:
-                    "[&>button]:font-bold [&>button]:underline [&>button]:decoration-primary [&>button]:decoration-2",
-                }}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="gap-2">
+                  <CalendarDays className="size-4" />
+                  {date ? fmtDay(date) : "Pick a day"}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-2" align="start">
+                <Calendar
+                  mode="single"
+                  month={month}
+                  onMonthChange={setMonth}
+                  selected={date ? fromKey(date) : undefined}
+                  onSelect={(d) => {
+                    if (d) setSelected(toKey(d));
+                    setPickerOpen(false);
+                  }}
+                  modifiers={{ hasScrum: scrumDays }}
+                  modifiersClassNames={{
+                    hasScrum:
+                      "[&>button]:font-bold [&>button]:underline [&>button]:decoration-primary [&>button]:decoration-2",
+                  }}
+                />
+                <p className="px-3 pb-1 text-xs text-muted-foreground">
+                  Underlined days have a scrum.
+                </p>
+              </PopoverContent>
+            </Popover>
+            {b?.isToday ? (
+              <Badge>Today</Badge>
+            ) : (
+              b && (
+                <>
+                  <Badge variant="outline">Read-only</Badge>
+                  <Button variant="link" className="h-auto p-0" onClick={() => setSelected(null)}>
+                    Back to today
+                  </Button>
+                </>
+              )
+            )}
+            <div className="relative ml-auto">
+              <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                className="w-64 pl-8"
+                placeholder="Search CR no., name, ITPM, stage…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
               />
-              <p className="px-3 pb-2 text-xs text-muted-foreground">
-                Underlined days have a scrum. Gaps are days with none.
-              </p>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-6 min-w-0">
-            {date && (
-              <div className="flex items-center gap-3">
-                <h2 className="text-lg font-semibold">{fmtDay(date)}</h2>
-                {day.data?.isToday && <Badge>Today</Badge>}
-                {day.data?.session && (
-                  <Badge variant="outline" className="capitalize">
-                    {day.data.session.status}
-                  </Badge>
-                )}
-              </div>
-            )}
-            {day.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-            {day.error && (
-              <p className="text-sm text-destructive">
-                {day.error instanceof Error ? day.error.message : "Failed to load"}
-              </p>
-            )}
-            {day.data && (
-              <>
-                {day.data.isToday && (
-                  <RemindersBlock date={day.data.date} canWrite={day.data.canWrite} />
-                )}
-                <AgendaBlock day={day.data} />
-                <NotesBlock day={day.data} />
-                <ActionsBlock day={day.data} />
-                <CarriedBlock day={day.data} />
-              </>
-            )}
+            </div>
+            <Select value={phase} onValueChange={(v) => setPhase(v as typeof phase)}>
+              <SelectTrigger className="w-52">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All stages</SelectItem>
+                {PHASE_ORDER.map((p) => (
+                  <SelectItem key={p} value={p}>
+                    {PHASE_LABEL[p]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={onlyWithItems}
+                onChange={(e) => setOnlyWithItems(e.target.checked)}
+              />
+              Only CRs with points / notes / reminders
+            </label>
           </div>
+
+          {board.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {board.error && (
+            <p className="text-sm text-destructive">
+              {board.error instanceof Error ? board.error.message : "Failed to load"}
+            </p>
+          )}
+
+          {b && (
+            <Card>
+              <CardContent className="p-0">
+                <Table className="table-fixed">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-[34%]">CR details</TableHead>
+                      <TableHead className="w-[33%]">Points to Discuss</TableHead>
+                      <TableHead className="w-[33%]">Discussion Notes</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {grouped.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={3} className="py-6 text-center text-muted-foreground">
+                          No CRs match.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {grouped.map((g) => (
+                      <Fragment key={g.phase}>
+                        <TableRow className="bg-muted/50 hover:bg-muted/50">
+                          <TableCell
+                            colSpan={3}
+                            className="py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                          >
+                            {PHASE_LABEL[g.phase]} ({g.rows.length})
+                          </TableCell>
+                        </TableRow>
+                        {g.rows.map((r) => (
+                          <CrRow
+                            key={r.crNumber}
+                            r={r}
+                            date={b.date}
+                            canWrite={b.canWrite}
+                            onOpen={() => setDetailCr(r.crNumber)}
+                          />
+                        ))}
+                      </Fragment>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+          {b && (
+            <p className="text-xs text-muted-foreground">
+              {rows.length} of {b.rows.length} CRs shown.
+            </p>
+          )}
+
+          {b && <GeneralPointsBlock points={b.generalPoints} date={b.date} canWrite={b.canWrite} />}
+          {day.data && <NotesBlock day={day.data} />}
+          {day.data && <ActionsBlock day={day.data} />}
         </div>
       </PageBody>
+      <CrDetailDialog crNumber={detailCr} onClose={() => setDetailCr(null)} />
     </AppShell>
   );
 }
 
-// ─────────────────────────── Reminders ───────────────────────────
+// ─────────────────────────── Board row ───────────────────────────
 
-const STATE_STYLE: Record<string, string> = {
+const REMINDER_STYLE: Record<string, string> = {
   overdue: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
   due_today: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-  upcoming: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+  upcoming: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
 };
-const STATE_LABEL: Record<string, string> = {
-  overdue: "Overdue",
-  due_today: "Due today",
-  upcoming: "Upcoming",
+const REMINDER_WORD: Record<string, string> = {
+  overdue: "overdue",
+  due_today: "today",
+  upcoming: "on",
 };
 
-function RemindersBlock({ date, canWrite }: { date: string; canWrite: boolean }) {
-  const fn = useServerFn(getScrumReminders);
-  const q = useQuery({ queryKey: ["scrum-reminders"], queryFn: () => fn() });
-  const list = q.data?.reminders ?? [];
+function CrRow({
+  r,
+  date,
+  canWrite,
+  onOpen,
+}: {
+  r: Row;
+  date: string;
+  canWrite: boolean;
+  onOpen: () => void;
+}) {
+  const shortTitle = r.title && r.title.length > 20 ? `${r.title.slice(0, 20)}…` : (r.title ?? "");
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <AlarmClock className="size-4" /> Reminders
-          <span className="text-sm font-normal text-muted-foreground">({list.length})</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {!q.isLoading && list.length === 0 && (
-          <p className="text-sm text-muted-foreground">No upcoming or overdue milestone dates.</p>
-        )}
-        {list.map((r) => (
-          <ReminderRow key={`${r.cr_number}-${r.field}`} r={r} date={date} canWrite={canWrite} />
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-function ReminderRow({ r, date, canWrite }: { r: Reminder; date: string; canWrite: boolean }) {
-  const qc = useQueryClient();
-  const fn = useServerFn(addDelayReason);
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const save = useMutation({
-    mutationFn: () => fn({ data: { crNumber: r.cr_number, date, reason } }),
-    onSuccess: () => {
-      toast.success(`Reason recorded on CR ${r.cr_number}`);
-      setReason("");
-      setOpen(false);
-      qc.invalidateQueries({ queryKey: ["scrum-reminders"] });
-    },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to save"),
-  });
-  return (
-    <div className="rounded-md border p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={cn("rounded px-2 py-0.5 text-xs font-medium", STATE_STYLE[r.state])}>
-          {STATE_LABEL[r.state]}
-        </span>
-        <span className="font-medium">CR {r.cr_number}</span>
-        <span className="text-muted-foreground truncate max-w-[24rem]">{r.title}</span>
-        <span className="text-muted-foreground">
-          · {r.field_label} {fmtDay(r.date)}
-        </span>
-        {r.itpm && <span className="text-muted-foreground">· ITPM {r.itpm}</span>}
-      </div>
-      <p className="mt-1">{r.message}</p>
-      {r.latest_remark && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Latest remark ({r.latest_remark.on}, {r.latest_remark.by}): {r.latest_remark.text}
-        </p>
-      )}
-      {r.state === "overdue" && !r.has_remark_since_due && (
-        <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
-          No reason recorded yet — this carries to the next scrum until one is written.
-        </p>
-      )}
-      {canWrite && (
-        <div className="mt-2">
-          {open ? (
-            <div className="flex gap-2">
-              <Input
-                autoFocus
-                value={reason}
-                maxLength={500}
-                placeholder="Why did it slip?"
-                onChange={(e) => setReason(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && reason.trim()) save.mutate();
-                  if (e.key === "Escape") setOpen(false);
-                }}
-              />
-              <Button
-                size="sm"
-                disabled={!reason.trim() || save.isPending}
-                onClick={() => save.mutate()}
-              >
-                Save
-              </Button>
-            </div>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-              Record reason
-            </Button>
+    <TableRow className="align-top">
+      <TableCell className="space-y-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <button
+            type="button"
+            className="font-semibold text-primary underline-offset-2 hover:underline"
+            onClick={onOpen}
+          >
+            {r.crNumber}
+          </button>
+          <span className="text-sm" title={r.title ?? undefined}>
+            {shortTitle}
+          </span>
+          {!r.active && (
+            <Badge variant="outline" className="text-[10px]">
+              closed
+            </Badge>
           )}
         </div>
-      )}
-    </div>
+        <div className="text-sm font-medium">{r.stage.stageLabel}</div>
+        <div className="text-xs text-muted-foreground">
+          {fmtDate(r.stage.start)} ↔ {fmtDate(r.stage.end)}
+        </div>
+        {r.stage.nextLabel && (
+          <div className="text-xs">
+            Next: {r.stage.nextLabel}{" "}
+            <span className="font-medium">{fmtDate(r.stage.nextDate)}</span>
+          </div>
+        )}
+        <div className="text-[11px] text-muted-foreground">
+          {[r.itpm && `ITPM ${r.itpm}`, r.devResource && `Dev ${r.devResource}`]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+        {r.reminders.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {r.reminders.map((m) => (
+              <span
+                key={m.field}
+                title={m.message}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
+                  REMINDER_STYLE[m.state],
+                )}
+              >
+                <AlarmClock className="size-3" />
+                {m.label} {REMINDER_WORD[m.state]} {fmtDate(m.date)}
+              </span>
+            ))}
+          </div>
+        )}
+      </TableCell>
+      <TableCell>
+        <PointsCell r={r} date={date} canWrite={canWrite} />
+      </TableCell>
+      <TableCell>
+        <DiscussionCell r={r} date={date} canWrite={canWrite} />
+      </TableCell>
+    </TableRow>
   );
 }
 
-// ─────────────────────────── Agenda ───────────────────────────
-
-function PointLine({ p, canClose }: { p: Point; canClose: boolean }) {
+function PointItem({ p, canClose }: { p: Point; canClose: boolean }) {
   const qc = useQueryClient();
   const fn = useServerFn(closeScrumPoint);
   const close = useMutation({
     mutationFn: () => fn({ data: { pointId: p.id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["scrum-day"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["scrum-board"] });
+      qc.invalidateQueries({ queryKey: ["scrum-day"] });
+    },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to close"),
   });
+  const closed = p.state === "closed";
   return (
-    <li className="flex items-start gap-2 rounded border px-2 py-1.5 text-sm">
+    <li className="flex items-start gap-1.5 text-sm">
+      <span
+        className={cn(
+          "mt-1.5 size-1.5 shrink-0 rounded-full",
+          closed ? "bg-green-500" : "bg-primary",
+        )}
+      />
       <div className="min-w-0 flex-1">
-        <div>
-          {p.crNumber && <span className="font-medium">CR {p.crNumber}: </span>}
-          {p.text}
-        </div>
-        <div className="text-xs text-muted-foreground">
-          {p.owner ? `${p.owner} · ` : ""}open since {p.openedOn}
+        <span className={cn(closed && "text-muted-foreground line-through")}>{p.text}</span>
+        <div className="text-[11px] text-muted-foreground">
+          {p.bucket.toUpperCase()}
+          {p.owner ? ` · ${p.owner}` : ""} · since {fmtDate(p.openedOn)}
           {p.source === "ai" ? " · AI" : ""}
-          {p.closedOn ? ` · closed ${p.closedOn}` : ""}
+          {closed && p.closedOn ? ` · closed ${fmtDate(p.closedOn)}` : ""}
         </div>
       </div>
-      {canClose && p.state === "open" && (
+      {canClose && !closed && (
         <Button
           size="icon"
           variant="ghost"
-          className="size-7"
-          title="Close point"
+          className="size-6 shrink-0"
+          title="Mark discussed / close"
           disabled={close.isPending}
           onClick={() => close.mutate()}
         >
@@ -315,116 +453,445 @@ function PointLine({ p, canClose }: { p: Point; canClose: boolean }) {
   );
 }
 
-function AgendaBlock({ day }: { day: Day }) {
-  const points = [
-    ...day.agenda,
-    ...day.openedToday.filter((p) => !day.agenda.some((a) => a.id === p.id)),
-  ];
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Agenda</CardTitle>
-        <p className="text-xs text-muted-foreground">
-          Points open going into the day, plus points raised during it.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-3">
-          {BUCKETS.map((b) => {
-            const list = points.filter((p) => p.bucket === b.key);
-            return (
-              <div key={b.key}>
-                <div className="mb-2 text-sm font-semibold">
-                  {b.label}{" "}
-                  <span className="font-normal text-muted-foreground">({list.length})</span>
-                </div>
-                {list.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">Nothing open.</p>
-                ) : (
-                  <ul className="space-y-1.5">
-                    {list.map((p) => (
-                      <PointLine key={p.id} p={p} canClose={day.canWrite && day.isToday} />
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {day.canWrite && day.isToday && <AddPointForm date={day.date} />}
-      </CardContent>
-    </Card>
-  );
-}
-
-function AddPointForm({ date }: { date: string }) {
+function PointsCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const fn = useServerFn(addScrumPoint);
-  const [bucket, setBucket] = useState<"dev" | "itpm" | "tester">("dev");
-  const [crNumber, setCrNumber] = useState("");
   const [text, setText] = useState("");
-  const [owner, setOwner] = useState("");
+  const [bucket, setBucket] = useState<BucketKey>("dev");
   const add = useMutation({
-    mutationFn: () =>
-      fn({ data: { date, bucket, crNumber: crNumber || null, text, owner: owner || null } }),
+    mutationFn: () => fn({ data: { date, bucket, crNumber: r.crNumber, text, owner: null } }),
     onSuccess: () => {
       setText("");
-      setCrNumber("");
-      setOwner("");
-      qc.invalidateQueries({ queryKey: ["scrum-day"] });
+      qc.invalidateQueries({ queryKey: ["scrum-board"] });
       qc.invalidateQueries({ queryKey: ["scrum-days"] });
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to add point"),
   });
   return (
-    <form
-      className="flex flex-wrap items-center gap-2 border-t pt-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim()) add.mutate();
-      }}
-    >
-      <Select value={bucket} onValueChange={(v) => setBucket(v as typeof bucket)}>
-        <SelectTrigger className="w-28">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {BUCKETS.map((b) => (
-            <SelectItem key={b.key} value={b.key}>
-              {b.label}
-            </SelectItem>
+    <div className="space-y-2">
+      {r.points.length > 0 && (
+        <ul className="space-y-1.5">
+          {r.points.map((p) => (
+            <PointItem key={p.id} p={p} canClose={canWrite} />
           ))}
-        </SelectContent>
-      </Select>
-      <Input
-        className="w-28"
-        placeholder="CR no."
-        value={crNumber}
-        maxLength={64}
-        onChange={(e) => setCrNumber(e.target.value)}
-      />
-      <Input
-        className="min-w-[16rem] flex-1"
-        placeholder="New point"
-        value={text}
-        maxLength={500}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <Input
-        className="w-36"
-        placeholder="Owner"
-        value={owner}
-        maxLength={200}
-        onChange={(e) => setOwner(e.target.value)}
-      />
-      <Button type="submit" size="sm" disabled={!text.trim() || add.isPending}>
-        <Plus className="mr-1 size-4" /> Add
-      </Button>
-    </form>
+        </ul>
+      )}
+      {canWrite && (
+        <form
+          className="flex gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) add.mutate();
+          }}
+        >
+          <Select value={bucket} onValueChange={(v) => setBucket(v as BucketKey)}>
+            <SelectTrigger className="h-8 w-[4.5rem] px-2 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {BUCKETS.map((x) => (
+                <SelectItem key={x.key} value={x.key}>
+                  {x.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Input
+            className="h-8 text-sm"
+            placeholder="Add point…"
+            value={text}
+            maxLength={500}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button
+            type="submit"
+            size="icon"
+            variant="ghost"
+            className="size-8 shrink-0"
+            disabled={!text.trim() || add.isPending}
+            title="Add point"
+          >
+            <Plus className="size-4" />
+          </Button>
+        </form>
+      )}
+    </div>
   );
 }
 
-// ─────────────────────────── Notes ───────────────────────────
+function DiscussionCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boolean }) {
+  // One note per CR per day: editing replaces it, clearing it removes it.
+  const qc = useQueryClient();
+  const fn = useServerFn(saveScrumDiscussion);
+  const saved = r.discussions.map((d) => d.text).join("\n");
+  const last = r.discussions[r.discussions.length - 1];
+  const [note, setNote] = useState(saved);
+  useEffect(() => setNote(saved), [saved, date]);
+  const dirty = note.trim() !== saved.trim();
+  const save = useMutation({
+    mutationFn: () => fn({ data: { crNumber: r.crNumber, date, note } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["scrum-board"] });
+      qc.invalidateQueries({ queryKey: ["scrum-days"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to save note"),
+  });
+  const meta = last && (
+    <div className="text-[11px] text-muted-foreground">
+      {last.by} · {fmtTime(last.at)}
+      {canWrite && dirty && " · unsaved"}
+    </div>
+  );
+  if (!canWrite) {
+    return saved ? (
+      <div className="space-y-0.5 text-sm">
+        <div className="whitespace-pre-wrap">{saved}</div>
+        {meta}
+      </div>
+    ) : null;
+  }
+  return (
+    <div className="space-y-0.5">
+      <Textarea
+        rows={Math.min(6, Math.max(1, note.split("\n").length))}
+        className="min-h-8 resize-y py-1.5 text-sm"
+        placeholder="What was discussed…"
+        title="Enter saves · Shift+Enter for a new line"
+        value={note}
+        maxLength={2000}
+        disabled={save.isPending}
+        onChange={(e) => setNote(e.target.value)}
+        onBlur={() => dirty && !save.isPending && save.mutate()}
+        onKeyDown={(e) => {
+          // Enter just leaves the box; the blur handler saves (once).
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      {meta}
+    </div>
+  );
+}
+
+// ─────────────────────────── General points ───────────────────────────
+
+function GeneralPointsBlock({
+  points,
+  date,
+  canWrite,
+}: {
+  points: Point[];
+  date: string;
+  canWrite: boolean;
+}) {
+  const qc = useQueryClient();
+  const fn = useServerFn(addScrumPoint);
+  const [text, setText] = useState("");
+  const [owner, setOwner] = useState("");
+  const [bucket, setBucket] = useState<BucketKey>("itpm");
+  const add = useMutation({
+    mutationFn: () =>
+      fn({ data: { date, bucket, crNumber: null, text, owner: owner.trim() || null } }),
+    onSuccess: () => {
+      setText("");
+      setOwner("");
+      qc.invalidateQueries({ queryKey: ["scrum-board"] });
+      qc.invalidateQueries({ queryKey: ["scrum-days"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to add point"),
+  });
+  if (!points.length && !canWrite) return null;
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">General points</CardTitle>
+        <p className="text-xs text-muted-foreground">Points not tied to a single CR.</p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {points.length === 0 ? (
+          <p className="text-sm text-muted-foreground">None.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {points.map((p) => (
+              <PointItem key={p.id} p={p} canClose={canWrite} />
+            ))}
+          </ul>
+        )}
+        {canWrite && (
+          <form
+            className="flex flex-wrap gap-2 border-t pt-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (text.trim()) add.mutate();
+            }}
+          >
+            <Select value={bucket} onValueChange={(v) => setBucket(v as BucketKey)}>
+              <SelectTrigger className="w-28">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BUCKETS.map((x) => (
+                  <SelectItem key={x.key} value={x.key}>
+                    {x.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              className="min-w-[16rem] flex-1"
+              placeholder="New general point"
+              value={text}
+              maxLength={500}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <Input
+              className="w-36"
+              placeholder="Owner"
+              value={owner}
+              maxLength={200}
+              onChange={(e) => setOwner(e.target.value)}
+            />
+            <Button type="submit" size="sm" disabled={!text.trim() || add.isPending}>
+              <Plus className="mr-1 size-4" /> Add
+            </Button>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─────────────────────────── CR popup ───────────────────────────
+
+const HIDDEN_KEYS = new Set(["created_at", "updated_at", "planner_id", "cr_number"]);
+// Popup field order: the fields people look for first, then the rest A–Z.
+const FIELD_ORDER = [
+  "title",
+  "application",
+  "module_name",
+  "workflow_status",
+  "cr_size",
+  "is_dropped",
+  "ba",
+  "itpm",
+  "tester",
+  "assigned_team",
+  "assigned_user",
+  "dev_resource",
+  "dev_effort",
+  "dev_start_date",
+  "dev_end_date",
+  "sit_effort",
+  "sit_start_date",
+  "uat_date",
+  "uat_sign_off_date",
+  "final_cr_observation_date",
+  "prod_date",
+  "remarks",
+  "deployment_stage",
+  "deployment_date",
+  "deployment_remarks",
+  "testing_percentage",
+  "expected_go_live_date",
+  "planned_development_date",
+  "planned_uat_release_date",
+  "planned_production_date",
+  "department",
+  "hod",
+  "kom",
+  "kom_department",
+  "it_vertical_head",
+  "lob",
+  "product",
+  "severity",
+  "created_user",
+  "date_created",
+  "date_modified",
+  "manual_notes",
+];
+function fieldRank(k: string) {
+  const i = FIELD_ORDER.indexOf(k);
+  return i === -1 ? FIELD_ORDER.length : i;
+}
+function prettyKey(k: string) {
+  return k
+    .replace(/_/g, " ")
+    .replace(/\b(cr|brd|uat|sit|ba|itpm|hod|kom|lob|it)\b/gi, (m) => m.toUpperCase())
+    .replace(/^\w/, (c) => c.toUpperCase());
+}
+function prettyValue(v: unknown): string {
+  if (v == null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}(T|$)/.test(s)) return fmtDate(s);
+  return s;
+}
+
+function FieldGrid({ obj }: { obj: Record<string, unknown> | null }) {
+  if (!obj) return <p className="text-sm text-muted-foreground">No planner entry.</p>;
+  return (
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+      {Object.entries(obj)
+        .filter(([k]) => !HIDDEN_KEYS.has(k))
+        .sort(([a], [b]) => fieldRank(a) - fieldRank(b) || a.localeCompare(b))
+        .map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              {prettyKey(k)}
+            </dt>
+            <dd className="break-words text-sm">{prettyValue(v)}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function CrDetailDialog({ crNumber, onClose }: { crNumber: string | null; onClose: () => void }) {
+  const fn = useServerFn(getScrumCrDetail);
+  const q = useQuery({
+    queryKey: ["scrum-cr-detail", crNumber],
+    queryFn: () => fn({ data: { crNumber: crNumber! } }),
+    enabled: !!crNumber,
+  });
+  const d: Detail | undefined = q.data;
+  return (
+    <Dialog open={!!crNumber} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>
+            CR {crNumber}
+            {d && (
+              <span className="ml-2 text-base font-normal text-muted-foreground">
+                {String(d.cr.title ?? "")}
+              </span>
+            )}
+          </DialogTitle>
+          {d && <p className="text-sm text-muted-foreground">Status: {d.statusLabel ?? "—"}</p>}
+        </DialogHeader>
+        {q.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {q.error && (
+          <p className="text-sm text-destructive">
+            {q.error instanceof Error ? q.error.message : "Failed to load"}
+          </p>
+        )}
+        {d && (
+          <Tabs defaultValue="details">
+            <TabsList className="flex-wrap">
+              <TabsTrigger value="details">CR details</TabsTrigger>
+              <TabsTrigger value="planner">Planner</TabsTrigger>
+              <TabsTrigger value="timeline">Status timeline</TabsTrigger>
+              <TabsTrigger value="remarks">Remarks ({d.remarks.length})</TabsTrigger>
+              <TabsTrigger value="points">Points ({d.points.length})</TabsTrigger>
+              <TabsTrigger value="history">Change history</TabsTrigger>
+            </TabsList>
+            <TabsContent value="details" className="pt-3">
+              <FieldGrid obj={d.cr} />
+            </TabsContent>
+            <TabsContent value="planner" className="pt-3">
+              <FieldGrid obj={d.planner} />
+            </TabsContent>
+            <TabsContent value="timeline" className="pt-3">
+              {d.timeline.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No status dates recorded.</p>
+              ) : (
+                <ol className="space-y-1 text-sm">
+                  {d.timeline.map((t) => (
+                    <li key={t.code} className="flex gap-3">
+                      <span className="w-24 shrink-0 text-muted-foreground">{fmtDate(t.at)}</span>
+                      <span>{t.label}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </TabsContent>
+            <TabsContent value="remarks" className="pt-3">
+              {d.remarks.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No remarks.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {d.remarks.map((r, i) => (
+                    <li key={i} className="border-b pb-2 last:border-0">
+                      <div className="whitespace-pre-wrap">{r.text}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {r.by} · {fmtDate(r.on)} ·{" "}
+                        {r.source === "planner_remarks" ? "Planner" : "CR update"}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabsContent>
+            <TabsContent value="points" className="pt-3">
+              {d.points.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No scrum points.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {(d.points as DetailPoint[]).map((p) => (
+                    <li key={p.id}>
+                      <span
+                        className={cn(p.state !== "open" && "text-muted-foreground line-through")}
+                      >
+                        {p.point_text}
+                      </span>
+                      <div className="text-[11px] text-muted-foreground">
+                        {p.bucket.toUpperCase()} · opened {fmtDate(p.opened_on)}
+                        {p.closed_on ? ` · closed ${fmtDate(p.closed_on)}` : ""}
+                        {p.created_by ? ` · by ${p.created_by}` : ""}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabsContent>
+            <TabsContent value="history" className="pt-3">
+              {d.history.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No changes recorded yet.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>When</TableHead>
+                      <TableHead>Field</TableHead>
+                      <TableHead>Old</TableHead>
+                      <TableHead>New</TableHead>
+                      <TableHead>By</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(d.history as DetailHistory[]).map((h) => (
+                      <TableRow key={h.id}>
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {format(new Date(h.changed_at), "dd-MMM-yy HH:mm")}
+                        </TableCell>
+                        <TableCell>{prettyKey(h.field_name)}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {prettyValue(h.old_value)}
+                        </TableCell>
+                        <TableCell>{prettyValue(h.new_value)}</TableCell>
+                        <TableCell>
+                          {h.changed_by ?? "—"}
+                          {h.change_source === "ai" && (
+                            <Badge variant="secondary" className="ml-1">
+                              AI
+                            </Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </TabsContent>
+          </Tabs>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─────────────────────────── General notes ───────────────────────────
 
 function NotesBlock({ day }: { day: Day }) {
   const qc = useQueryClient();
@@ -442,32 +909,29 @@ function NotesBlock({ day }: { day: Day }) {
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Failed to save notes"),
   });
+  if (!day.canEditNotes && !initial) return null;
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Notes</CardTitle>
+        <CardTitle className="text-base">General notes</CardTitle>
         <p className="text-xs text-muted-foreground">
-          {day.canEditNotes
-            ? "One line per point works best, e.g. “12345 dev done, SIT starts tomorrow”. Ctrl+Enter saves."
-            : day.isToday
-              ? "Read-only."
-              : "Read-only — notes can only be edited on the day of the scrum."}
+          Anything from the call that isn't about one CR. Ctrl+Enter saves.
           {day.session?.capturedBy &&
-            ` Last saved by ${day.session.capturedBy}${day.session.capturedAt ? ` at ${format(new Date(day.session.capturedAt), "HH:mm")}` : ""}.`}
+            ` Last saved by ${day.session.capturedBy}${day.session.capturedAt ? ` at ${fmtTime(day.session.capturedAt)}` : ""}.`}
         </p>
       </CardHeader>
       <CardContent className="space-y-2">
         {day.canEditNotes ? (
           <>
             <Textarea
-              rows={10}
+              rows={4}
               value={notes}
               maxLength={20000}
               onChange={(e) => setNotes(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && dirty) save.mutate();
               }}
-              className="font-mono text-sm"
+              className="text-sm"
             />
             <div className="flex justify-end">
               <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
@@ -475,12 +939,10 @@ function NotesBlock({ day }: { day: Day }) {
               </Button>
             </div>
           </>
-        ) : initial ? (
-          <pre className="whitespace-pre-wrap rounded border bg-muted/30 p-3 font-mono text-sm">
+        ) : (
+          <pre className="whitespace-pre-wrap rounded border bg-muted/30 p-3 text-sm">
             {initial}
           </pre>
-        ) : (
-          <p className="text-sm text-muted-foreground">No notes for this day.</p>
         )}
       </CardContent>
     </Card>
@@ -489,11 +951,8 @@ function NotesBlock({ day }: { day: Day }) {
 
 // ─────────────────────────── Actions taken ───────────────────────────
 
-const FIELD_LABEL: Record<string, string> = {
-  uat_date: "uat_date (SIT end)",
-};
-
 function ActionsBlock({ day }: { day: Day }) {
+  if (day.actions.length === 0) return null;
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -503,83 +962,41 @@ function ActionsBlock({ day }: { day: Day }) {
         </p>
       </CardHeader>
       <CardContent>
-        {day.actions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No changes recorded against this scrum.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>CR</TableHead>
-                <TableHead>Field</TableHead>
-                <TableHead>Old value</TableHead>
-                <TableHead>New value</TableHead>
-                <TableHead>By</TableHead>
-                <TableHead>At</TableHead>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>CR</TableHead>
+              <TableHead>Field</TableHead>
+              <TableHead>Old value</TableHead>
+              <TableHead>New value</TableHead>
+              <TableHead>By</TableHead>
+              <TableHead>At</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {day.actions.map((a) => (
+              <TableRow key={a.id}>
+                <TableCell className="font-medium" title={a.crTitle ?? undefined}>
+                  {a.crNumber ?? "—"}
+                </TableCell>
+                <TableCell>{prettyKey(a.field)}</TableCell>
+                <TableCell className="text-muted-foreground">{prettyValue(a.oldValue)}</TableCell>
+                <TableCell>{prettyValue(a.newValue)}</TableCell>
+                <TableCell>
+                  {a.changedBy}
+                  {a.source === "ai" && (
+                    <Badge variant="secondary" className="ml-1">
+                      AI
+                    </Badge>
+                  )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  {fmtTime(a.changedAt)}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {day.actions.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell className="font-medium" title={a.crTitle ?? undefined}>
-                    {a.crNumber ?? "—"}
-                  </TableCell>
-                  <TableCell>
-                    {FIELD_LABEL[a.field] ?? a.field}
-                    {a.table !== "crs" && (
-                      <span className="text-xs text-muted-foreground"> · {a.table}</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{a.oldValue ?? "—"}</TableCell>
-                  <TableCell>{a.newValue ?? "—"}</TableCell>
-                  <TableCell>
-                    {a.changedBy}
-                    {a.source === "ai" && (
-                      <Badge variant="secondary" className="ml-1">
-                        AI
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {format(new Date(a.changedAt), "HH:mm")}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─────────────────────────── Carried forward ───────────────────────────
-
-function CarriedBlock({ day }: { day: Day }) {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Carried forward</CardTitle>
-        <p className="text-xs text-muted-foreground">
-          Open going in and {day.isToday ? "still open" : "still open at the end of the day"}.
-        </p>
-      </CardHeader>
-      <CardContent>
-        {day.carriedForward.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing carried forward.</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {day.carriedForward.map((p) => (
-              <li key={p.id} className="text-sm">
-                <Badge variant="outline" className="mr-2 uppercase">
-                  {p.bucket}
-                </Badge>
-                {p.crNumber && <span className="font-medium">CR {p.crNumber}: </span>}
-                {p.text}
-                <span className="text-xs text-muted-foreground"> · open since {p.openedOn}</span>
-              </li>
             ))}
-          </ul>
-        )}
+          </TableBody>
+        </Table>
       </CardContent>
     </Card>
   );
