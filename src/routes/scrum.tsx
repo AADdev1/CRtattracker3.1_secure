@@ -265,9 +265,13 @@ function ScrumView() {
                 <Table className="table-fixed">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[34%]">CR details</TableHead>
-                      <TableHead className="w-[33%]">Points to Discuss</TableHead>
-                      <TableHead className="w-[33%]">Discussion Notes</TableHead>
+                      <TableHead className="w-[32%] px-5 text-sm">CR details</TableHead>
+                      <TableHead className="w-[34%] border-l px-5 text-sm">
+                        Points to Discuss
+                      </TableHead>
+                      <TableHead className="w-[34%] border-l px-5 text-sm">
+                        Discussion Notes
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -347,11 +351,11 @@ function CrRow({
   const shortTitle = r.title && r.title.length > 20 ? `${r.title.slice(0, 20)}…` : (r.title ?? "");
   return (
     <TableRow className="align-top">
-      <TableCell className="space-y-1">
+      <TableCell className="space-y-1.5 px-5 py-4 align-top">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <button
             type="button"
-            className="font-semibold text-primary underline-offset-2 hover:underline"
+            className="text-base font-semibold text-primary underline-offset-2 hover:underline"
             onClick={onOpen}
           >
             {r.crNumber}
@@ -365,12 +369,12 @@ function CrRow({
             </Badge>
           )}
         </div>
-        <div className="text-sm font-medium">{r.stage.stageLabel}</div>
-        <div className="text-xs text-muted-foreground">
+        <div className="text-base font-medium">{r.stage.stageLabel}</div>
+        <div className="text-sm text-muted-foreground">
           {fmtDate(r.stage.start)} ↔ {fmtDate(r.stage.end)}
         </div>
         {r.stage.nextLabel && (
-          <div className="text-xs">
+          <div className="text-sm">
             Next: {r.stage.nextLabel}{" "}
             <span className="font-medium">{fmtDate(r.stage.nextDate)}</span>
           </div>
@@ -398,10 +402,10 @@ function CrRow({
           </div>
         )}
       </TableCell>
-      <TableCell>
+      <TableCell className="border-l px-5 py-4 align-top">
         <PointsCell r={r} date={date} canWrite={canWrite} />
       </TableCell>
-      <TableCell>
+      <TableCell className="border-l px-5 py-4 align-top">
         <DiscussionCell r={r} date={date} canWrite={canWrite} />
       </TableCell>
     </TableRow>
@@ -478,41 +482,51 @@ function PointsCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boo
       )}
       {canWrite && (
         <form
-          className="flex gap-1"
+          className="space-y-1.5"
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim()) add.mutate();
           }}
         >
-          <Select value={bucket} onValueChange={(v) => setBucket(v as BucketKey)}>
-            <SelectTrigger className="h-8 w-[4.5rem] px-2 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {BUCKETS.map((x) => (
-                <SelectItem key={x.key} value={x.key}>
-                  {x.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input
-            className="h-8 text-sm"
-            placeholder="Add point…"
+          <Textarea
+            rows={4}
+            className="min-h-28 resize-y py-2 text-sm"
+            placeholder="Add a point to discuss…"
+            title="Enter adds · Shift+Enter for a new line"
             value={text}
             maxLength={500}
+            disabled={add.isPending}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (text.trim()) add.mutate();
+              }
+            }}
           />
-          <Button
-            type="submit"
-            size="icon"
-            variant="ghost"
-            className="size-8 shrink-0"
-            disabled={!text.trim() || add.isPending}
-            title="Add point"
-          >
-            <Plus className="size-4" />
-          </Button>
+          <div className="flex items-center gap-2">
+            <Select value={bucket} onValueChange={(v) => setBucket(v as BucketKey)}>
+              <SelectTrigger className="h-8 w-24 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BUCKETS.map((x) => (
+                  <SelectItem key={x.key} value={x.key}>
+                    {x.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              className="h-8"
+              disabled={!text.trim() || add.isPending}
+            >
+              <Plus className="mr-1 size-4" /> Add point
+            </Button>
+          </div>
         </form>
       )}
     </div>
@@ -553,8 +567,8 @@ function DiscussionCell({ r, date, canWrite }: { r: Row; date: string; canWrite:
   return (
     <div className="space-y-0.5">
       <Textarea
-        rows={Math.min(6, Math.max(1, note.split("\n").length))}
-        className="min-h-8 resize-y py-1.5 text-sm"
+        rows={Math.min(10, Math.max(4, note.split("\n").length + 1))}
+        className="min-h-28 resize-y py-2 text-sm"
         placeholder="What was discussed…"
         title="Enter saves · Shift+Enter for a new line"
         value={note}
