@@ -7,7 +7,7 @@
 // own login form (see H5 in the security review) — it does not replace
 // Supabase Auth's own platform-level rate limiting, which still matters
 // for anyone calling Supabase's endpoint directly with the public key.
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
@@ -68,12 +68,39 @@ async function recordFailedAttempt(
   );
 }
 
-export const signIn = createServerFn({ method: "POST" })
-  .validator(validated(z.object({ email: text, password: text })))
-  .handler(async ({ data }) => {
-    const email = data.email.trim().toLowerCase();
-    if (!email || !data.password) {
-      throw new Error("Email and password are required");
+// Thrown for the expected, user-facing sign-in failures. `kind` lets the
+// REST token endpoint (src/routes/api.auth.token.ts) map each one to the
+// right HTTP status; the app's signIn server function just surfaces the
+// message, exactly as before.
+export class LoginError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "invalid_input" | "locked" | "invalid_credentials",
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "LoginError";
+  }
+}
+
+// The one place email/password credentials are checked — shared by the
+// app's login form (signIn below) and the REST token endpoint, so both go
+// through the same Supabase Auth user store, the same per-email lockout
+// (public.login_attempts), the same security-event logging and the same
+// single-session-per-user rule. Server-only: never bundled for the browser.
+export const authenticateWithPassword = createServerOnlyFn(
+  async (
+    rawEmail: string,
+    password: string,
+  ): Promise<{
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+    previousLastSignInAt: string | null;
+  }> => {
+    const email = (rawEmail ?? "").trim().toLowerCase();
+    if (!email || !password) {
+      throw new LoginError("Email and password are required", "invalid_input");
     }
 
     const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -112,9 +139,12 @@ export const signIn = createServerFn({ method: "POST" })
     // Reject immediately, without ever contacting Supabase, if this email
     // is currently locked out from too many recent failures.
     if (attempt?.locked_until && new Date(attempt.locked_until) > new Date()) {
-      const minutesLeft = Math.ceil((new Date(attempt.locked_until).getTime() - Date.now()) / 60_000);
-      throw new Error(
+      const msLeft = new Date(attempt.locked_until).getTime() - Date.now();
+      const minutesLeft = Math.ceil(msLeft / 60_000);
+      throw new LoginError(
         `Too many failed attempts. Try again in ${minutesLeft} minute${minutesLeft === 1 ? "" : "s"}.`,
+        "locked",
+        Math.ceil(msLeft / 1000),
       );
     }
 
@@ -125,12 +155,12 @@ export const signIn = createServerFn({ method: "POST" })
 
     const { data: signInData, error } = await supabase.auth.signInWithPassword({
       email,
-      password: data.password,
+      password,
     });
 
     if (error || !signInData.session) {
       await recordFailedAttempt(supabaseAdmin, email, attempt ?? null);
-      throw new Error("Invalid email or password");
+      throw new LoginError("Invalid email or password", "invalid_credentials");
     }
 
     // Success — clear any prior failure record for this email.
@@ -154,6 +184,18 @@ export const signIn = createServerFn({ method: "POST" })
     return {
       access_token: signInData.session.access_token,
       refresh_token: signInData.session.refresh_token,
+      expires_in: signInData.session.expires_in,
       previousLastSignInAt,
     };
+  },
+);
+
+export const signIn = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ email: text, password: text })))
+  .handler(async ({ data }) => {
+    const { access_token, refresh_token, previousLastSignInAt } = await authenticateWithPassword(
+      data.email,
+      data.password,
+    );
+    return { access_token, refresh_token, previousLastSignInAt };
   });

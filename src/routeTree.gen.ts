@@ -9,111 +9,33 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as WorklistRouteImport } from './routes/worklist'
-import { Route as UsersRouteImport } from './routes/users'
-import { Route as UploadRouteImport } from './routes/upload'
-import { Route as TestResultScreenshotsRouteImport } from './routes/test-result-screenshots'
-import { Route as TestCaseUploadRouteImport } from './routes/test-case-upload'
-import { Route as TestCaseApprovalRouteImport } from './routes/test-case-approval'
-import { Route as TatLogicRouteImport } from './routes/tat-logic'
-import { Route as SecurityReportRouteImport } from './routes/security-report'
-import { Route as PlannerCalendarRouteImport } from './routes/planner-calendar'
-import { Route as KpisRouteImport } from './routes/kpis'
-import { Route as DeploymentPlanningRouteImport } from './routes/deployment-planning'
-import { Route as DefectStatusesRouteImport } from './routes/defect-statuses'
-import { Route as CrsRouteImport } from './routes/crs'
-import { Route as CrSizesRouteImport } from './routes/cr-sizes'
-import { Route as CrPlannerRouteImport } from './routes/cr-planner'
-import { Route as CrAllocationRouteImport } from './routes/cr-allocation'
-import { Route as AuthRouteImport } from './routes/auth'
-import { Route as AccessMatrixRouteImport } from './routes/access-matrix'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as TestCaseReviewCrNumberRouteImport } from './routes/test-case-review.$crNumber'
+import { Route as AccessMatrixRouteImport } from './routes/access-matrix'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CrAllocationRouteImport } from './routes/cr-allocation'
+import { Route as CrPlannerRouteImport } from './routes/cr-planner'
+import { Route as CrSizesRouteImport } from './routes/cr-sizes'
+import { Route as CrsRouteImport } from './routes/crs'
+import { Route as DefectStatusesRouteImport } from './routes/defect-statuses'
+import { Route as DeploymentPlanningRouteImport } from './routes/deployment-planning'
+import { Route as KpisRouteImport } from './routes/kpis'
+import { Route as PlannerCalendarRouteImport } from './routes/planner-calendar'
+import { Route as SecurityReportRouteImport } from './routes/security-report'
+import { Route as TatLogicRouteImport } from './routes/tat-logic'
+import { Route as TestCaseApprovalRouteImport } from './routes/test-case-approval'
+import { Route as TestCaseUploadRouteImport } from './routes/test-case-upload'
+import { Route as TestResultScreenshotsRouteImport } from './routes/test-result-screenshots'
+import { Route as UploadRouteImport } from './routes/upload'
+import { Route as UsersRouteImport } from './routes/users'
+import { Route as WorklistRouteImport } from './routes/worklist'
+import { Route as ApiActiveCrsRouteImport } from './routes/api.active-crs'
 import { Route as CrsCrNumberRouteImport } from './routes/crs.$crNumber'
+import { Route as TestCaseReviewCrNumberRouteImport } from './routes/test-case-review.$crNumber'
+import { Route as ApiAuthTokenRouteImport } from './routes/api.auth.token'
 
-const WorklistRoute = WorklistRouteImport.update({
-  id: '/worklist',
-  path: '/worklist',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const UsersRoute = UsersRouteImport.update({
-  id: '/users',
-  path: '/users',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const UploadRoute = UploadRouteImport.update({
-  id: '/upload',
-  path: '/upload',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestResultScreenshotsRoute = TestResultScreenshotsRouteImport.update({
-  id: '/test-result-screenshots',
-  path: '/test-result-screenshots',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestCaseUploadRoute = TestCaseUploadRouteImport.update({
-  id: '/test-case-upload',
-  path: '/test-case-upload',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestCaseApprovalRoute = TestCaseApprovalRouteImport.update({
-  id: '/test-case-approval',
-  path: '/test-case-approval',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TatLogicRoute = TatLogicRouteImport.update({
-  id: '/tat-logic',
-  path: '/tat-logic',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SecurityReportRoute = SecurityReportRouteImport.update({
-  id: '/security-report',
-  path: '/security-report',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PlannerCalendarRoute = PlannerCalendarRouteImport.update({
-  id: '/planner-calendar',
-  path: '/planner-calendar',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const KpisRoute = KpisRouteImport.update({
-  id: '/kpis',
-  path: '/kpis',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DeploymentPlanningRoute = DeploymentPlanningRouteImport.update({
-  id: '/deployment-planning',
-  path: '/deployment-planning',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DefectStatusesRoute = DefectStatusesRouteImport.update({
-  id: '/defect-statuses',
-  path: '/defect-statuses',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CrsRoute = CrsRouteImport.update({
-  id: '/crs',
-  path: '/crs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CrSizesRoute = CrSizesRouteImport.update({
-  id: '/cr-sizes',
-  path: '/cr-sizes',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CrPlannerRoute = CrPlannerRouteImport.update({
-  id: '/cr-planner',
-  path: '/cr-planner',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CrAllocationRoute = CrAllocationRouteImport.update({
-  id: '/cr-allocation',
-  path: '/cr-allocation',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthRoute = AuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccessMatrixRoute = AccessMatrixRouteImport.update({
@@ -121,20 +43,110 @@ const AccessMatrixRoute = AccessMatrixRouteImport.update({
   path: '/access-matrix',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TestCaseReviewCrNumberRoute = TestCaseReviewCrNumberRouteImport.update({
-  id: '/test-case-review/$crNumber',
-  path: '/test-case-review/$crNumber',
+const CrAllocationRoute = CrAllocationRouteImport.update({
+  id: '/cr-allocation',
+  path: '/cr-allocation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CrPlannerRoute = CrPlannerRouteImport.update({
+  id: '/cr-planner',
+  path: '/cr-planner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CrSizesRoute = CrSizesRouteImport.update({
+  id: '/cr-sizes',
+  path: '/cr-sizes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CrsRoute = CrsRouteImport.update({
+  id: '/crs',
+  path: '/crs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DefectStatusesRoute = DefectStatusesRouteImport.update({
+  id: '/defect-statuses',
+  path: '/defect-statuses',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeploymentPlanningRoute = DeploymentPlanningRouteImport.update({
+  id: '/deployment-planning',
+  path: '/deployment-planning',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KpisRoute = KpisRouteImport.update({
+  id: '/kpis',
+  path: '/kpis',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlannerCalendarRoute = PlannerCalendarRouteImport.update({
+  id: '/planner-calendar',
+  path: '/planner-calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityReportRoute = SecurityReportRouteImport.update({
+  id: '/security-report',
+  path: '/security-report',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TatLogicRoute = TatLogicRouteImport.update({
+  id: '/tat-logic',
+  path: '/tat-logic',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestCaseApprovalRoute = TestCaseApprovalRouteImport.update({
+  id: '/test-case-approval',
+  path: '/test-case-approval',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestCaseUploadRoute = TestCaseUploadRouteImport.update({
+  id: '/test-case-upload',
+  path: '/test-case-upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestResultScreenshotsRoute = TestResultScreenshotsRouteImport.update({
+  id: '/test-result-screenshots',
+  path: '/test-result-screenshots',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UploadRoute = UploadRouteImport.update({
+  id: '/upload',
+  path: '/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsersRoute = UsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorklistRoute = WorklistRouteImport.update({
+  id: '/worklist',
+  path: '/worklist',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiActiveCrsRoute = ApiActiveCrsRouteImport.update({
+  id: '/api/active-crs',
+  path: '/api/active-crs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CrsCrNumberRoute = CrsCrNumberRouteImport.update({
   id: '/$crNumber',
   path: '/$crNumber',
   getParentRoute: () => CrsRoute,
+} as any)
+const TestCaseReviewCrNumberRoute = TestCaseReviewCrNumberRouteImport.update({
+  id: '/test-case-review/$crNumber',
+  path: '/test-case-review/$crNumber',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthTokenRoute = ApiAuthTokenRouteImport.update({
+  id: '/api/auth/token',
+  path: '/api/auth/token',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -157,8 +169,10 @@ export interface FileRoutesByFullPath {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/worklist': typeof WorklistRoute
+  '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/api/auth/token': typeof ApiAuthTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -180,8 +194,10 @@ export interface FileRoutesByTo {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/worklist': typeof WorklistRoute
+  '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/api/auth/token': typeof ApiAuthTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -204,8 +220,10 @@ export interface FileRoutesById {
   '/upload': typeof UploadRoute
   '/users': typeof UsersRoute
   '/worklist': typeof WorklistRoute
+  '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/api/auth/token': typeof ApiAuthTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -229,8 +247,10 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/worklist'
+    | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/api/auth/token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -252,8 +272,10 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/worklist'
+    | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/api/auth/token'
   id:
     | '__root__'
     | '/'
@@ -275,8 +297,10 @@ export interface FileRouteTypes {
     | '/upload'
     | '/users'
     | '/worklist'
+    | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/api/auth/token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -299,128 +323,18 @@ export interface RootRouteChildren {
   UploadRoute: typeof UploadRoute
   UsersRoute: typeof UsersRoute
   WorklistRoute: typeof WorklistRoute
+  ApiActiveCrsRoute: typeof ApiActiveCrsRoute
   TestCaseReviewCrNumberRoute: typeof TestCaseReviewCrNumberRoute
+  ApiAuthTokenRoute: typeof ApiAuthTokenRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/worklist': {
-      id: '/worklist'
-      path: '/worklist'
-      fullPath: '/worklist'
-      preLoaderRoute: typeof WorklistRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/users': {
-      id: '/users'
-      path: '/users'
-      fullPath: '/users'
-      preLoaderRoute: typeof UsersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/upload': {
-      id: '/upload'
-      path: '/upload'
-      fullPath: '/upload'
-      preLoaderRoute: typeof UploadRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test-result-screenshots': {
-      id: '/test-result-screenshots'
-      path: '/test-result-screenshots'
-      fullPath: '/test-result-screenshots'
-      preLoaderRoute: typeof TestResultScreenshotsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test-case-upload': {
-      id: '/test-case-upload'
-      path: '/test-case-upload'
-      fullPath: '/test-case-upload'
-      preLoaderRoute: typeof TestCaseUploadRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test-case-approval': {
-      id: '/test-case-approval'
-      path: '/test-case-approval'
-      fullPath: '/test-case-approval'
-      preLoaderRoute: typeof TestCaseApprovalRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/tat-logic': {
-      id: '/tat-logic'
-      path: '/tat-logic'
-      fullPath: '/tat-logic'
-      preLoaderRoute: typeof TatLogicRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/security-report': {
-      id: '/security-report'
-      path: '/security-report'
-      fullPath: '/security-report'
-      preLoaderRoute: typeof SecurityReportRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/planner-calendar': {
-      id: '/planner-calendar'
-      path: '/planner-calendar'
-      fullPath: '/planner-calendar'
-      preLoaderRoute: typeof PlannerCalendarRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/kpis': {
-      id: '/kpis'
-      path: '/kpis'
-      fullPath: '/kpis'
-      preLoaderRoute: typeof KpisRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/deployment-planning': {
-      id: '/deployment-planning'
-      path: '/deployment-planning'
-      fullPath: '/deployment-planning'
-      preLoaderRoute: typeof DeploymentPlanningRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/defect-statuses': {
-      id: '/defect-statuses'
-      path: '/defect-statuses'
-      fullPath: '/defect-statuses'
-      preLoaderRoute: typeof DefectStatusesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/crs': {
-      id: '/crs'
-      path: '/crs'
-      fullPath: '/crs'
-      preLoaderRoute: typeof CrsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cr-sizes': {
-      id: '/cr-sizes'
-      path: '/cr-sizes'
-      fullPath: '/cr-sizes'
-      preLoaderRoute: typeof CrSizesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cr-planner': {
-      id: '/cr-planner'
-      path: '/cr-planner'
-      fullPath: '/cr-planner'
-      preLoaderRoute: typeof CrPlannerRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/cr-allocation': {
-      id: '/cr-allocation'
-      path: '/cr-allocation'
-      fullPath: '/cr-allocation'
-      preLoaderRoute: typeof CrAllocationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth': {
-      id: '/auth'
-      path: '/auth'
-      fullPath: '/auth'
-      preLoaderRoute: typeof AuthRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/access-matrix': {
@@ -430,18 +344,130 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccessMatrixRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/test-case-review/$crNumber': {
-      id: '/test-case-review/$crNumber'
-      path: '/test-case-review/$crNumber'
-      fullPath: '/test-case-review/$crNumber'
-      preLoaderRoute: typeof TestCaseReviewCrNumberRouteImport
+    '/cr-allocation': {
+      id: '/cr-allocation'
+      path: '/cr-allocation'
+      fullPath: '/cr-allocation'
+      preLoaderRoute: typeof CrAllocationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cr-planner': {
+      id: '/cr-planner'
+      path: '/cr-planner'
+      fullPath: '/cr-planner'
+      preLoaderRoute: typeof CrPlannerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cr-sizes': {
+      id: '/cr-sizes'
+      path: '/cr-sizes'
+      fullPath: '/cr-sizes'
+      preLoaderRoute: typeof CrSizesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/crs': {
+      id: '/crs'
+      path: '/crs'
+      fullPath: '/crs'
+      preLoaderRoute: typeof CrsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/defect-statuses': {
+      id: '/defect-statuses'
+      path: '/defect-statuses'
+      fullPath: '/defect-statuses'
+      preLoaderRoute: typeof DefectStatusesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deployment-planning': {
+      id: '/deployment-planning'
+      path: '/deployment-planning'
+      fullPath: '/deployment-planning'
+      preLoaderRoute: typeof DeploymentPlanningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/kpis': {
+      id: '/kpis'
+      path: '/kpis'
+      fullPath: '/kpis'
+      preLoaderRoute: typeof KpisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/planner-calendar': {
+      id: '/planner-calendar'
+      path: '/planner-calendar'
+      fullPath: '/planner-calendar'
+      preLoaderRoute: typeof PlannerCalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security-report': {
+      id: '/security-report'
+      path: '/security-report'
+      fullPath: '/security-report'
+      preLoaderRoute: typeof SecurityReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tat-logic': {
+      id: '/tat-logic'
+      path: '/tat-logic'
+      fullPath: '/tat-logic'
+      preLoaderRoute: typeof TatLogicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test-case-approval': {
+      id: '/test-case-approval'
+      path: '/test-case-approval'
+      fullPath: '/test-case-approval'
+      preLoaderRoute: typeof TestCaseApprovalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test-case-upload': {
+      id: '/test-case-upload'
+      path: '/test-case-upload'
+      fullPath: '/test-case-upload'
+      preLoaderRoute: typeof TestCaseUploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test-result-screenshots': {
+      id: '/test-result-screenshots'
+      path: '/test-result-screenshots'
+      fullPath: '/test-result-screenshots'
+      preLoaderRoute: typeof TestResultScreenshotsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/upload': {
+      id: '/upload'
+      path: '/upload'
+      fullPath: '/upload'
+      preLoaderRoute: typeof UploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users': {
+      id: '/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof UsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/worklist': {
+      id: '/worklist'
+      path: '/worklist'
+      fullPath: '/worklist'
+      preLoaderRoute: typeof WorklistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/active-crs': {
+      id: '/api/active-crs'
+      path: '/api/active-crs'
+      fullPath: '/api/active-crs'
+      preLoaderRoute: typeof ApiActiveCrsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/crs/$crNumber': {
@@ -450,6 +476,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/crs/$crNumber'
       preLoaderRoute: typeof CrsCrNumberRouteImport
       parentRoute: typeof CrsRoute
+    }
+    '/test-case-review/$crNumber': {
+      id: '/test-case-review/$crNumber'
+      path: '/test-case-review/$crNumber'
+      fullPath: '/test-case-review/$crNumber'
+      preLoaderRoute: typeof TestCaseReviewCrNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/token': {
+      id: '/api/auth/token'
+      path: '/api/auth/token'
+      fullPath: '/api/auth/token'
+      preLoaderRoute: typeof ApiAuthTokenRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -484,7 +524,9 @@ const rootRouteChildren: RootRouteChildren = {
   UploadRoute: UploadRoute,
   UsersRoute: UsersRoute,
   WorklistRoute: WorklistRoute,
+  ApiActiveCrsRoute: ApiActiveCrsRoute,
   TestCaseReviewCrNumberRoute: TestCaseReviewCrNumberRoute,
+  ApiAuthTokenRoute: ApiAuthTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

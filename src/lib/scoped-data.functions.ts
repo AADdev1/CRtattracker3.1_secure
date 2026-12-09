@@ -31,6 +31,22 @@ function validateScopedInput(data: unknown) {
   return scopedInputSchema.parse(data ?? {});
 }
 
+// getScopedCrs additionally accepts excludeDropped — CR Repository hides
+// manually-dropped CRs (crs.is_dropped). Opt-in so the Dashboard and CR
+// Detail page, which share getScopedCrs, keep their existing behaviour.
+const scopedCrsInputSchema = scopedInputSchema.extend({
+  excludeDropped: z.boolean().optional(),
+});
+function validateScopedCrsInput(data: unknown) {
+  return scopedCrsInputSchema.parse(data ?? {});
+}
+
+// is_dropped is nullable in the live table — matching the convention used
+// in kpi-engine.ts/cr-planner.functions.ts/deployment.functions.ts, NULL
+// counts as "not dropped". .eq("is_dropped", false) would silently drop
+// every NULL row too, since SQL's NULL = false is never true.
+const NOT_DROPPED_FILTER = "is_dropped.is.null,is_dropped.eq.false";
+
 // A SPOC match grants "both" — the same full-visibility relation a
 // BA+ITPM-on-the-same-CR gets — since a SPOC's role in that application
 // isn't specifically BA or ITPM, it's oversight of everything. Restricted to
@@ -54,19 +70,21 @@ function relationFor(
   return null;
 }
 
-async function loadScopedCrs(
+export async function loadScopedCrs(
   db: SupabaseClient<Database>,
   userName: string,
   isAdmin: boolean,
   spocApplications: string[],
   role: StaffRole | null,
   crNumber?: string | null,
+  options: { excludeDropped?: boolean } = {},
 ) {
   const columns = crNumber
     ? "*"
     : "cr_number, title, application, severity, workflow_status, cr_size, date_created, date_modified, ba, itpm, testing_percentage, deployment_stage";
   let query = db.from("crs").select(columns);
   if (crNumber) query = query.eq("cr_number", crNumber);
+  if (options.excludeDropped) query = query.or(NOT_DROPPED_FILTER);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return (data ?? [])
@@ -80,7 +98,7 @@ async function loadScopedCrs(
 }
 
 export const getScopedCrs = createServerFn({ method: "GET" })
-  .validator(validateScopedInput)
+  .validator(validateScopedCrsInput)
   .handler(async ({ data }) => {
     const session = await requireSessionUser();
     assertHasRoleOrAdmin(session);
@@ -99,6 +117,7 @@ export const getScopedCrs = createServerFn({ method: "GET" })
       spocApplications,
       role,
       data.crNumber,
+      { excludeDropped: data.excludeDropped === true },
     );
     if (data.crNumber) {
       const only = scoped[0];

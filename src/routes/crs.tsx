@@ -152,7 +152,7 @@ function CrRepository() {
   const crs = useQuery({
     queryKey: ["crs-list"],
     queryFn: async () =>
-      (await getScopedCrs()) as unknown as {
+      (await getScopedCrs({ data: { excludeDropped: true } })) as unknown as {
         cr_number: string;
         title: string | null;
         application: string | null;
