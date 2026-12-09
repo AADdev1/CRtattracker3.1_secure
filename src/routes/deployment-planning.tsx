@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowLeft, CalendarIcon, Plus } from "lucide-react";
 import { DeploymentStageBadge } from "@/components/deployment-stage-badge";
+import { ScheduleTicketsCard } from "@/components/schedule-tickets-card";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import {
@@ -645,6 +646,12 @@ function DeploymentPlanningView({
               </Table>
             </CardContent>
           </Card>
+        )}
+        {selectedScheduleId && (
+          <ScheduleTicketsCard
+            scheduleId={selectedScheduleId}
+            scheduleStatus={selectedSchedule?.status}
+          />
         )}
       </PageBody>
 

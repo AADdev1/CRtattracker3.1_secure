@@ -20,6 +20,7 @@ import { Route as DefectStatusesRouteImport } from './routes/defect-statuses'
 import { Route as DeploymentPlanningRouteImport } from './routes/deployment-planning'
 import { Route as KpisRouteImport } from './routes/kpis'
 import { Route as PlannerCalendarRouteImport } from './routes/planner-calendar'
+import { Route as ProductionSupportRouteImport } from './routes/production-support'
 import { Route as ScrumRouteImport } from './routes/scrum'
 import { Route as SecurityReportRouteImport } from './routes/security-report'
 import { Route as TatLogicRouteImport } from './routes/tat-logic'
@@ -94,6 +95,11 @@ const KpisRoute = KpisRouteImport.update({
 const PlannerCalendarRoute = PlannerCalendarRouteImport.update({
   id: '/planner-calendar',
   path: '/planner-calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductionSupportRoute = ProductionSupportRouteImport.update({
+  id: '/production-support',
+  path: '/production-support',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ScrumRoute = ScrumRouteImport.update({
@@ -209,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/production-support': typeof ProductionSupportRoute
   '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
@@ -242,6 +249,7 @@ export interface FileRoutesByTo {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/production-support': typeof ProductionSupportRoute
   '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
@@ -276,6 +284,7 @@ export interface FileRoutesById {
   '/deployment-planning': typeof DeploymentPlanningRoute
   '/kpis': typeof KpisRoute
   '/planner-calendar': typeof PlannerCalendarRoute
+  '/production-support': typeof ProductionSupportRoute
   '/scrum': typeof ScrumRoute
   '/security-report': typeof SecurityReportRoute
   '/tat-logic': typeof TatLogicRoute
@@ -311,6 +320,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/production-support'
     | '/scrum'
     | '/security-report'
     | '/tat-logic'
@@ -344,6 +354,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/production-support'
     | '/scrum'
     | '/security-report'
     | '/tat-logic'
@@ -377,6 +388,7 @@ export interface FileRouteTypes {
     | '/deployment-planning'
     | '/kpis'
     | '/planner-calendar'
+    | '/production-support'
     | '/scrum'
     | '/security-report'
     | '/tat-logic'
@@ -411,6 +423,7 @@ export interface RootRouteChildren {
   DeploymentPlanningRoute: typeof DeploymentPlanningRoute
   KpisRoute: typeof KpisRoute
   PlannerCalendarRoute: typeof PlannerCalendarRoute
+  ProductionSupportRoute: typeof ProductionSupportRoute
   ScrumRoute: typeof ScrumRoute
   SecurityReportRoute: typeof SecurityReportRoute
   TatLogicRoute: typeof TatLogicRoute
@@ -509,6 +522,13 @@ declare module '@tanstack/react-router' {
       path: '/planner-calendar'
       fullPath: '/planner-calendar'
       preLoaderRoute: typeof PlannerCalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/production-support': {
+      id: '/production-support'
+      path: '/production-support'
+      fullPath: '/production-support'
+      preLoaderRoute: typeof ProductionSupportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/scrum': {
@@ -676,6 +696,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeploymentPlanningRoute: DeploymentPlanningRoute,
   KpisRoute: KpisRoute,
   PlannerCalendarRoute: PlannerCalendarRoute,
+  ProductionSupportRoute: ProductionSupportRoute,
   ScrumRoute: ScrumRoute,
   SecurityReportRoute: SecurityReportRoute,
   TatLogicRoute: TatLogicRoute,

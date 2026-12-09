@@ -583,12 +583,29 @@ export const markDeploymentScheduleCompleted = createServerFn({ method: "POST" }
       }
     }
 
+    // Production support tickets on this deployment move to "Deployed"
+    // (unless already Closed). Skipped quietly if the tickets table isn't
+    // there yet (SQL not run).
+    let ticketsMarkedDeployed = 0;
+    try {
+      const untyped = supabaseAdmin as unknown as import("@supabase/supabase-js").SupabaseClient;
+      const { data: tix, error: tixErr } = await untyped
+        .from("prod_support_tickets")
+        .update({ status: "Deployed", updated_by: userName, updated_at: new Date().toISOString() })
+        .eq("deployment_schedule_id", data.scheduleId)
+        .not("status", "in", '("Closed","Deployed")')
+        .select("id");
+      if (!tixErr) ticketsMarkedDeployed = tix?.length ?? 0;
+    } catch {
+      // tickets module not set up yet
+    }
+
     await logAudit(supabaseAdmin, {
       eventType: "schedule_updated",
       scheduleId: data.scheduleId,
       performedBy: userName,
       oldValue: { status: schedule.status },
-      newValue: { status: "Completed", crsMarkedDeployed: crNumbers },
+      newValue: { status: "Completed", crsMarkedDeployed: crNumbers, ticketsMarkedDeployed },
     });
 
     return { ok: true as const, crCount: crNumbers.length };

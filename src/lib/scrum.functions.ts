@@ -246,12 +246,16 @@ export const getScrumBoard = createServerFn({ method: "GET" })
       createdBy: p.created_by,
       closedBy: p.closed_by,
     });
+    const { loadTicketBoard } = await import("@/lib/scrum-tickets.server");
+    const ticketBoard = await loadTicketBoard(d.db, data.date, isToday);
     const pointsByCr = new Map<string, ReturnType<typeof toPoint>[]>();
     const generalPoints: ReturnType<typeof toPoint>[] = [];
     for (const p of points) {
       const dto = toPoint(p);
-      if (!p.cr_number) generalPoints.push(dto);
-      else pointsByCr.set(p.cr_number, [...(pointsByCr.get(p.cr_number) ?? []), dto]);
+      if (!p.cr_number) {
+        // Points raised against a ticket show in the tickets table instead.
+        if (!ticketBoard.ticketPointIds.has(p.id)) generalPoints.push(dto);
+      } else pointsByCr.set(p.cr_number, [...(pointsByCr.get(p.cr_number) ?? []), dto]);
     }
     const discussionsByCr = new Map<
       string,
@@ -364,6 +368,8 @@ export const getScrumBoard = createServerFn({ method: "GET" })
       rows,
       generalPoints,
       snapshot,
+      tickets: ticketBoard.rows,
+      ticketsAvailable: ticketBoard.available,
     };
   });
 
@@ -501,7 +507,14 @@ export const saveScrumNotes = createServerFn({ method: "POST" })
 export const addScrumPoint = createServerFn({ method: "POST" })
   .validator(
     validated(
-      z.object({ date: dateKey, crNumber: optionalText, bucket, text, owner: optionalText }),
+      z.object({
+        date: dateKey,
+        crNumber: optionalText,
+        ticketId: z.string().uuid().nullable().optional(),
+        bucket,
+        text,
+        owner: optionalText,
+      }),
     ),
   )
   .handler(async ({ data }) => {
@@ -521,11 +534,22 @@ export const addScrumPoint = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       if (!cr) throw new Error(`CR ${crNumber} not found`);
     }
+    const ticketId = data.ticketId ?? null;
+    if (ticketId) {
+      const { data: t, error } = await d.db
+        .from("prod_support_tickets")
+        .select("id")
+        .eq("id", ticketId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!t) throw new Error("Ticket not found");
+    }
     const scrum = await d.ensureScrumSession(d.db, data.date);
     if (scrum.status === "locked") throw new Error("This scrum is locked");
     const { error } = await d.db.from("scrum_points").insert({
       scrum_id: scrum.id,
       cr_number: crNumber,
+      ...(ticketId ? { ticket_id: ticketId } : {}),
       bucket: data.bucket,
       point_text: pointText,
       owner: data.owner?.trim() || null,
@@ -624,6 +648,54 @@ export const saveScrumDiscussion = createServerFn({ method: "POST" })
           modified_at: new Date().toISOString(),
         } as never)
         .eq("cr_number", data.crNumber);
+      if (error) throw new Error(error.message);
+    }
+    return { ok: true as const };
+  });
+
+/**
+ * Discussion note for a production support ticket on today's scrum — one
+ * per ticket per day (saving again replaces it, empty removes it), stored
+ * in the ticket's remarks tagged "[Scrum YYYY-MM-DD]".
+ */
+export const saveTicketDiscussion = createServerFn({ method: "POST" })
+  .validator(
+    validated(z.object({ ticketId: z.string().uuid(), date: dateKey, note: z.string().max(2000) })),
+  )
+  .handler(async ({ data }) => {
+    const { userName } = await assertScrumWriter();
+    const d = await deps();
+    if (data.date !== d.istDateKey())
+      throw new Error("Discussion notes can only be edited on the day of the scrum");
+    const existingSession = await d.getScrumSession(d.db, data.date);
+    if (existingSession?.status === "locked") throw new Error("This scrum is locked");
+    const note = data.note.trim();
+    const { scrumTag } = await import("@/lib/scrum-stage");
+    const tag = scrumTag(data.date);
+    const { data: existing, error: exErr } = await d.db
+      .from("prod_support_ticket_remarks")
+      .select("id")
+      .eq("ticket_id", data.ticketId)
+      .like("remark_text", `${tag}%`)
+      .limit(1);
+    if (exErr) throw new Error(exErr.message);
+    const row = (existing ?? [])[0] as { id: string } | undefined;
+    if (row && !note) {
+      const { error } = await d.db.from("prod_support_ticket_remarks").delete().eq("id", row.id);
+      if (error) throw new Error(error.message);
+    } else if (row) {
+      const { error } = await d.db
+        .from("prod_support_ticket_remarks")
+        .update({ remark_text: `${tag} ${note}` })
+        .eq("id", row.id);
+      if (error) throw new Error(error.message);
+    } else if (note) {
+      await d.ensureScrumSession(d.db, data.date);
+      const { error } = await d.db.from("prod_support_ticket_remarks").insert({
+        ticket_id: data.ticketId,
+        remark_text: `${tag} ${note}`,
+        created_by: userName,
+      });
       if (error) throw new Error(error.message);
     }
     return { ok: true as const };

@@ -26,6 +26,10 @@ export const FEATURES = {
   // taken). The /api/v1/* AI endpoints are governed separately by
   // api_clients (no client row = no access).
   scrum: true,
+  // Production Support — tickets (issue, RCA, temporary / permanent
+  // solution, SIT testing, deployment), on the Scrum board and linkable to
+  // deployments.
+  prodSupport: true,
 } as const;
 
 export type FeatureName = Exclude<keyof typeof FEATURES, "release1">;

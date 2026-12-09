@@ -22,6 +22,7 @@ import {
   PanelLeftOpen,
   KeyRound,
   MessagesSquare,
+  LifeBuoy,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -46,6 +47,13 @@ const nav = [
   // ITPM and BA can write (enforced server-side in scrum.functions.ts).
   // Hidden for Testers like the other CR-management screens.
   { to: "/scrum", label: "Scrum", icon: MessagesSquare, hiddenForTester: true, feature: "scrum" },
+  {
+    to: "/production-support",
+    label: "Production Support",
+    icon: LifeBuoy,
+    hiddenForTester: true,
+    feature: "prodSupport",
+  },
   // Deployment Management (Phase 4) — PMO/ITPM/BA manage schedules and
   // assignments; Admin sees the same screens read-only (can't create/
   // assign/update-stage, enforced server-side in deployment.functions.ts).

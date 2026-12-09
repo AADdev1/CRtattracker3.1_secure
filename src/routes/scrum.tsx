@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import { PHASE_LABEL, PHASE_ORDER, type ScrumPhase } from "@/lib/scrum-stage";
@@ -50,6 +51,7 @@ import {
   getScrumDay,
   listScrumDays,
   saveScrumDiscussion,
+  saveTicketDiscussion,
   saveScrumNotes,
 } from "@/lib/scrum.functions";
 
@@ -129,6 +131,7 @@ function ScrumView() {
   const [phase, setPhase] = useState<"all" | ScrumPhase>("all");
   const [onlyWithItems, setOnlyWithItems] = useState(false);
   const [detailCr, setDetailCr] = useState<string | null>(null);
+  const [detailTicket, setDetailTicket] = useState<string | null>(null);
 
   const days = useQuery({
     queryKey: ["scrum-days", toKey(month)],
@@ -319,12 +322,30 @@ function ScrumView() {
             </p>
           )}
 
+          {b && b.ticketsAvailable && (
+            <TicketsBoard
+              tickets={b.tickets}
+              date={b.date}
+              canWrite={b.canWrite}
+              search={search}
+              onlyWithItems={onlyWithItems}
+              onOpen={setDetailTicket}
+            />
+          )}
           {b && <GeneralPointsBlock points={b.generalPoints} date={b.date} canWrite={b.canWrite} />}
           {day.data && <NotesBlock day={day.data} />}
           {day.data && <ActionsBlock day={day.data} />}
         </div>
       </PageBody>
       <CrDetailDialog crNumber={detailCr} onClose={() => setDetailCr(null)} />
+      {detailTicket && (
+        <TicketDialog
+          ticketId={detailTicket}
+          open
+          canWrite={!!b?.canWrite && !!b?.isToday}
+          onClose={() => setDetailTicket(null)}
+        />
+      )}
     </AppShell>
   );
 }
@@ -408,10 +429,15 @@ function CrRow({
         )}
       </TableCell>
       <TableCell className="border-l px-5 py-4 align-top">
-        <PointsCell r={r} date={date} canWrite={canWrite} />
+        <PointsCell points={r.points} crNumber={r.crNumber} date={date} canWrite={canWrite} />
       </TableCell>
       <TableCell className="border-l px-5 py-4 align-top">
-        <DiscussionCell r={r} date={date} canWrite={canWrite} />
+        <DiscussionCell
+          discussions={r.discussions}
+          crNumber={r.crNumber}
+          date={date}
+          canWrite={canWrite}
+        />
       </TableCell>
     </TableRow>
   );
@@ -462,13 +488,31 @@ function PointItem({ p, canClose }: { p: Point; canClose: boolean }) {
   );
 }
 
-function PointsCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boolean }) {
+type Target = { crNumber?: string; ticketId?: string };
+
+function PointsCell({
+  points,
+  crNumber,
+  ticketId,
+  date,
+  canWrite,
+}: Target & { points: Point[]; date: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const fn = useServerFn(addScrumPoint);
   const [text, setText] = useState("");
   const [bucket, setBucket] = useState<BucketKey>("dev");
   const add = useMutation({
-    mutationFn: () => fn({ data: { date, bucket, crNumber: r.crNumber, text, owner: null } }),
+    mutationFn: () =>
+      fn({
+        data: {
+          date,
+          bucket,
+          crNumber: crNumber ?? null,
+          ticketId: ticketId ?? null,
+          text,
+          owner: null,
+        },
+      }),
     onSuccess: () => {
       setText("");
       qc.invalidateQueries({ queryKey: ["scrum-board"] });
@@ -478,9 +522,9 @@ function PointsCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boo
   });
   return (
     <div className="space-y-2">
-      {r.points.length > 0 && (
+      {points.length > 0 && (
         <ul className="space-y-1.5">
-          {r.points.map((p) => (
+          {points.map((p) => (
             <PointItem key={p.id} p={p} canClose={canWrite} />
           ))}
         </ul>
@@ -538,17 +582,27 @@ function PointsCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boo
   );
 }
 
-function DiscussionCell({ r, date, canWrite }: { r: Row; date: string; canWrite: boolean }) {
-  // One note per CR per day: editing replaces it, clearing it removes it.
+function DiscussionCell({
+  discussions,
+  crNumber,
+  ticketId,
+  date,
+  canWrite,
+}: Target & { discussions: Row["discussions"]; date: string; canWrite: boolean }) {
+  // One note per CR (or ticket) per day: editing replaces it, clearing it removes it.
   const qc = useQueryClient();
-  const fn = useServerFn(saveScrumDiscussion);
-  const saved = r.discussions.map((d) => d.text).join("\n");
-  const last = r.discussions[r.discussions.length - 1];
+  const crFn = useServerFn(saveScrumDiscussion);
+  const ticketFn = useServerFn(saveTicketDiscussion);
+  const saved = discussions.map((d) => d.text).join("\n");
+  const last = discussions[discussions.length - 1];
   const [note, setNote] = useState(saved);
   useEffect(() => setNote(saved), [saved, date]);
   const dirty = note.trim() !== saved.trim();
   const save = useMutation({
-    mutationFn: () => fn({ data: { crNumber: r.crNumber, date, note } }),
+    mutationFn: () =>
+      ticketId
+        ? ticketFn({ data: { ticketId, date, note } })
+        : crFn({ data: { crNumber: crNumber ?? "", date, note } }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["scrum-board"] });
       qc.invalidateQueries({ queryKey: ["scrum-days"] });
@@ -591,6 +645,143 @@ function DiscussionCell({ r, date, canWrite }: { r: Row; date: string; canWrite:
       />
       {meta}
     </div>
+  );
+}
+
+// ─────────────────────────── Production support tickets ───────────────────────────
+
+type TicketRow = Board["tickets"][number];
+
+function TicketsBoard({
+  tickets,
+  date,
+  canWrite,
+  search,
+  onlyWithItems,
+  onOpen,
+}: {
+  tickets: TicketRow[];
+  date: string;
+  canWrite: boolean;
+  search: string;
+  onlyWithItems: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const q = search.trim().toLowerCase();
+  const shown = tickets.filter(
+    (t) =>
+      (!q ||
+        [t.ticketNumber, t.title, t.description, t.application, t.assignedTo]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q))) &&
+      (!onlyWithItems || t.points.length > 0 || t.discussions.length > 0),
+  );
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Production Support Tickets</CardTitle>
+        <p className="text-xs text-muted-foreground">
+          Open tickets (everything except Closed). Click a ticket number for all its details.
+        </p>
+      </CardHeader>
+      <CardContent className="p-0">
+        <Table className="table-fixed">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[32%] px-5">Ticket</TableHead>
+              <TableHead className="w-[34%] border-l px-5">Points to Discuss</TableHead>
+              <TableHead className="w-[34%] border-l px-5">Discussion Notes</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={3} className="py-6 text-center text-muted-foreground">
+                  {tickets.length ? "No tickets match." : "No open tickets."}
+                </TableCell>
+              </TableRow>
+            )}
+            {shown.map((t) => {
+              const overdue = t.targetDate && t.targetDate < date && t.active;
+              return (
+                <TableRow key={t.ticketId} className="align-top">
+                  <TableCell className="space-y-1.5 px-5 py-4 align-top">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <button
+                        type="button"
+                        className="text-base font-semibold text-primary underline-offset-2 hover:underline"
+                        onClick={() => onOpen(t.ticketId)}
+                      >
+                        {t.ticketNumber}
+                      </button>
+                      <span
+                        className={cn(
+                          "rounded px-1.5 py-0.5 text-[11px] font-medium",
+                          PRIORITY_STYLE[t.priority],
+                        )}
+                      >
+                        {t.priority}
+                      </span>
+                      {!t.active && (
+                        <Badge variant="outline" className="text-[10px]">
+                          closed
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="text-sm font-medium">{t.title}</div>
+                    {t.description && (
+                      <div
+                        className="line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground"
+                        title={t.description}
+                      >
+                        {t.description}
+                      </div>
+                    )}
+                    <div className="text-sm">{t.status}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {[
+                        t.application,
+                        t.assignedTo && `Assigned ${t.assignedTo}`,
+                        t.raisedDate && `Raised ${fmtDate(t.raisedDate)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                    {t.targetDate && (
+                      <div className={cn("text-sm", overdue && "font-medium text-red-600")}>
+                        Target {fmtDate(t.targetDate)}
+                        {overdue ? " (overdue)" : ""}
+                      </div>
+                    )}
+                    {t.deploymentDate && (
+                      <div className="text-[11px] text-muted-foreground">
+                        Deployment {fmtDate(t.deploymentDate)}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="border-l px-5 py-4 align-top">
+                    <PointsCell
+                      points={t.points as Point[]}
+                      ticketId={t.ticketId}
+                      date={date}
+                      canWrite={canWrite}
+                    />
+                  </TableCell>
+                  <TableCell className="border-l px-5 py-4 align-top">
+                    <DiscussionCell
+                      discussions={t.discussions}
+                      ticketId={t.ticketId}
+                      date={date}
+                      canWrite={canWrite}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }
 
