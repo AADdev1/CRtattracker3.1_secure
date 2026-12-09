@@ -16,6 +16,7 @@ import { KpiStatusBadge } from "@/components/kpi-status-badge";
 import { MultiSelectFilter } from "@/components/multi-select-filter";
 import type { KpiStatusValue } from "@/lib/kpi-engine";
 import { getScopedKpiResults } from "@/lib/scoped-data.functions";
+import { isActiveCr } from "@/lib/cr-active";
 import { useAppUser } from "@/lib/app-user";
 
 const STATUS_VALUES = ["green", "amber", "red", "pending", "not_started"] as const;
@@ -77,13 +78,7 @@ function WorklistPage() {
   // Only active CRs' KPIs: dropped CRs and CRs deployed to production /
   // live and closed (status 28 / 29, either format) are left out, same as
   // the Dashboard tiles that link here. A CR's own page still shows them.
-  const rows = useMemo(
-    () =>
-      (q.data ?? []).filter(
-        (r) => r.crs?.is_dropped !== true && !/^\s*2[89][\s_]/.test(r.crs?.workflow_status ?? ""),
-      ),
-    [q.data],
-  );
+  const rows = useMemo(() => (q.data ?? []).filter((r) => !r.crs || isActiveCr(r.crs)), [q.data]);
   const kpiOpts = useMemo(() => {
     const m = new Map<string, string>();
     rows.forEach((r) => r.kpis && m.set(r.kpis.id, r.kpis.name));

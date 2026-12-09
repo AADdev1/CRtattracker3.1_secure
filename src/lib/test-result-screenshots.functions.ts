@@ -425,10 +425,14 @@ export const listCrsForTestResults = createServerFn({ method: "GET" }).handler(a
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("crs")
-    .select("cr_number, title")
+    .select("cr_number, title, workflow_status, is_dropped")
     .order("cr_number");
   if (error) throw new Error(error.message);
-  return data ?? [];
+  // Only active CRs (not dropped, not deployed to production / closed).
+  const { isActiveCr } = await import("@/lib/cr-active");
+  return (data ?? [])
+    .filter((c) => isActiveCr(c))
+    .map((c) => ({ cr_number: c.cr_number, title: c.title }));
 });
 
 // --- Client-side helpers (build FormData, run compression, call the

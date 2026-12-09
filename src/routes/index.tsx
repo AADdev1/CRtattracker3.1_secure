@@ -26,6 +26,7 @@ import type { KpiStatusValue } from "@/lib/kpi-engine";
 import { aggregateDefectStats } from "@/lib/defect-import";
 import { getScopedCrs, getScopedKpiResults, getScopedDefects } from "@/lib/scoped-data.functions";
 import { useAppUser } from "@/lib/app-user";
+import { isActiveCr } from "@/lib/cr-active";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [{ title: "Dashboard · Kpisavvy" }] }),
@@ -61,13 +62,7 @@ interface CrListRow {
 // duplicated here rather than imported since this is Dashboard-local
 // display logic, not a deployment-planning concern.
 //
-// Finished CRs — 28 Deployed in Production (incl. the Tech Go variant) and
-// 29 Live and Closed — are left out of the whole Dashboard: not counted as
-// active and their KPIs/defects not shown. Matched on the status number so
-// both the code form ("28_…") and the label form ("28 …") are caught.
-function isFinishedStatus(status: string | null): boolean {
-  return !!status && /^\s*2[89][\s_]/.test(status);
-}
+// Only active CRs count anywhere on the Dashboard — see src/lib/cr-active.ts.
 
 function Dashboard() {
   const { isAdmin, role, isLoading: userLoading } = useAppUser();
@@ -121,9 +116,7 @@ function Dashboard() {
       return true;
     };
     // Only active CRs: not dropped, not deployed to production / closed.
-    const crList = raw.data.crList.filter(
-      (c) => matches(c) && c.is_dropped !== true && !isFinishedStatus(c.workflow_status),
-    );
+    const crList = raw.data.crList.filter((c) => matches(c) && isActiveCr(c));
 
     // getScopedKpiResults()/getScopedDefects() hand Admin every role/CR
     // unfiltered — narrowing to a specific user here has to redo the same
