@@ -407,7 +407,9 @@ export const createDeploymentSchedule = createServerFn({ method: "POST" })
     assertPmoApplicationScope(role, spocApplications, application);
     const remarks = data.remarks?.trim() || null;
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
 
     const { data: clash, error: dupErr } = await supabaseAdmin
       .from("deployment_schedule")
@@ -465,7 +467,9 @@ export const updateDeploymentSchedule = createServerFn({ method: "POST" })
     const { userName, role, spocApplications } = await assertPmoScheduleActor(
       "update a deployment schedule",
     );
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
 
     const { data: existing, error: fetchErr } = await supabaseAdmin
       .from("deployment_schedule")
@@ -531,7 +535,9 @@ export const markDeploymentScheduleCompleted = createServerFn({ method: "POST" }
     const { userName, role, spocApplications } = await assertPmoScheduleActor(
       "complete a deployment schedule",
     );
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
 
     const { data: schedule, error: schedErr } = await supabaseAdmin
       .from("deployment_schedule")
@@ -598,7 +604,9 @@ export const assignCrsToDeployment = createServerFn({ method: "POST" })
     const { userName, role, spocApplications } = await assertDeploymentActor();
     if (data.crNumbers.length === 0) throw new Error("Select at least one CR");
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
 
     const { data: schedule, error: schedErr } = await supabaseAdmin
       .from("deployment_schedule")
@@ -666,7 +674,9 @@ export const removeCrFromDeployment = createServerFn({ method: "POST" })
   .validator(validated(z.object({ crNumber: text })))
   .handler(async ({ data }) => {
     const { userName, role, spocApplications } = await assertDeploymentActor();
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
 
     const { data: cr, error: fetchErr } = await supabaseAdmin
       .from("crs")
@@ -729,7 +739,9 @@ export const updateDeploymentStage = createServerFn({ method: "POST" })
       throw new Error("This stage is set automatically from CMS import and can't be set manually");
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Audited client: the change history records who made this edit.
+    const { auditedAdminClient } = await import("@/lib/audited-db.server");
+    const supabaseAdmin = await auditedAdminClient(userName, "manual");
     const { data: cr, error: fetchErr } = await supabaseAdmin
       .from("crs")
       .select("cr_number, deployment_stage, application, ba, itpm")

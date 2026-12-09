@@ -1274,7 +1274,19 @@ function PlannerGridRowView({
               </SelectTrigger>
 
               <SelectContent>
-                {plannedDates.map((d) => (
+                {/* Only Planned deployments for this CR's own application. A
+                    stored date that no longer matches stays listed so it shows. */}
+                {prodDate &&
+                  !plannedDates.some(
+                    (d) => d.deployment_date === prodDate && d.application === row.application,
+                  ) && (
+                    <SelectItem value={prodDate} disabled>
+                      {fmtDate(prodDate)} — not a Planned {row.application ?? ""} deployment
+                    </SelectItem>
+                  )}
+                {plannedDates
+                  .filter((d) => d.application === row.application)
+                  .map((d) => (
                   <SelectItem
                     key={d.id}
                     value={d.deployment_date}

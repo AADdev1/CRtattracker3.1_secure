@@ -87,7 +87,7 @@ Each CR in the response carries the spec'd fields plus:
   - An update with no `fields` is allowed; it just records the remark.
 - **Allowed fields.** Anything else gives `UNKNOWN_FIELD`, with a suggestion.
   - Status fields: `workflow_status`, `cr_size`, `is_dropped`, `deployment_stage`, `deployment_date`.
-  - Planner fields: `dev_resource`, `dev_start_date`, `dev_end_date`, `sit_start_date`, `sit_end_date` (= `uat_date`; both names accepted), `uat_sign_off_date`, `final_cr_observation_date`, `prod_date`, `planner_remarks`.
+  - Planner fields: `dev_resource`, `dev_start_date`, `dev_end_date`, `sit_start_date`, `uat_date` (the SIT end date — the only accepted name; `sit_end_date` is rejected with a hint to use `uat_date`), `uat_sign_off_date`, `final_cr_observation_date`, `prod_date`, `planner_remarks`.
   - CSV-sourced fields: `title`, `application`, `department`, `lob`, `product`, `ba`, `itpm`, `severity`, the BRD and UAT sign-off dates, the planned dates and `expected_go_live_date`.
 - **Effort recalculation:**
   - Setting an end date rewrites the effort (the start date counts as day 1; weekends and holidays are skipped).
@@ -98,7 +98,7 @@ Each CR in the response carries the spec'd fields plus:
   - Dates must fall within 90 days ahead and 30 days back.
   - No backwards moves out of 28/29.
   - No drop statuses, and no `is_dropped: true`.
-  - Nothing at all on a dropped CR.
+  - On a dropped CR, nothing changes unless the same update sends `is_dropped: false` (restores the CR; other fields may change alongside).
   - The CR must have a BA or ITPM.
   - Only the four manual deployment stages are accepted.
   - `deployment_date` and `prod_date` must be Planned deployment dates for the CR's application.

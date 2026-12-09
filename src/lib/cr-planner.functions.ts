@@ -139,7 +139,9 @@ export const listPlannerGrid = createServerFn({ method: "GET" }).handler(async (
 
   const { data: crs, error: crsErr } = await supabaseAdmin
     .from("crs")
-    .select("cr_number, title, date_created, date_modified, created_user, workflow_status, itpm")
+    .select(
+      "cr_number, title, application, date_created, date_modified, created_user, workflow_status, itpm",
+    )
     .in(
       "cr_number",
       planner.map((p) => p.cr_number),
@@ -162,6 +164,7 @@ export const listPlannerGrid = createServerFn({ method: "GET" }).handler(async (
       plannerId: p.planner_id,
       crNumber: p.cr_number,
       title: cr?.title ?? null,
+      application: cr?.application ?? null,
       dateCreated: cr?.date_created ?? null,
       dateModified: cr?.date_modified ?? null,
       createdUser: cr?.created_user ?? null,
@@ -307,17 +310,30 @@ export const updatePlannerEntry = createServerFn({ method: "POST" })
       throw new Error("SIT Start Date is required when SIT Effort is entered");
     }
     // Only re-check PROD Date when it is being changed, so an unrelated
-    // edit isn't blocked by a schedule that has since completed.
+    // edit isn't blocked by a schedule that has since completed. It must be
+    // a Planned deployment for the CR's own application (same rule as the
+    // AI update API).
     if (merged.prodDate && merged.prodDate !== (existing?.prod_date ?? null)) {
+      const { data: crApp, error: crAppErr } = await supabaseAdmin
+        .from("crs")
+        .select("application")
+        .eq("cr_number", data.crNumber)
+        .maybeSingle();
+      if (crAppErr) throw new Error(crAppErr.message);
+      if (!crApp?.application)
+        throw new Error("This CR has no application, so no deployment can be matched");
       const { data: planned, error: plannedErr } = await supabaseAdmin
         .from("deployment_schedule")
         .select("deployment_date")
         .eq("deployment_date", merged.prodDate)
+        .eq("application", crApp.application)
         .eq("status", "Planned")
         .limit(1);
       if (plannedErr) throw new Error(plannedErr.message);
       if (!planned || planned.length === 0)
-        throw new Error("PROD Date must be a date from the Deployment Schedule (Planned)");
+        throw new Error(
+          `PROD Date must be a Planned deployment date for ${crApp.application} (Deployment Schedule)`,
+        );
     }
 
     const { loadHolidaySet } = await import("@/lib/holidays.server");

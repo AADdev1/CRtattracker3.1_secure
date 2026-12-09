@@ -238,9 +238,8 @@ export const FIELD_DEFS: Record<string, FieldDef> = {
   dev_start_date: { table: "planner", kind: "date", column: "dev_start_date", nullable: true },
   dev_end_date: { table: "planner", kind: "date", column: "dev_end_date", nullable: true },
   sit_start_date: { table: "planner", kind: "date", column: "sit_start_date", nullable: true },
-  // sit_end_date is the spec's update-payload name; it is stored in uat_date
-  // (uat_date IS the SIT end date). uat_date is accepted too.
-  sit_end_date: { table: "planner", kind: "date", column: "uat_date", nullable: true },
+  // uat_date is the SIT end date. Only this name is accepted (the older
+  // sit_end_date alias was removed; sending it gets UNKNOWN_FIELD → uat_date).
   uat_date: { table: "planner", kind: "date", column: "uat_date", nullable: true },
   uat_sign_off_date: {
     table: "planner",
@@ -558,9 +557,15 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
       );
       continue;
     }
-    if (cr.is_dropped === true) {
+    // A dropped CR can only be changed by restoring it: the same update must
+    // send is_dropped: false (other fields may change alongside).
+    if (cr.is_dropped === true && u.fields.is_dropped !== false) {
       errors.push(
-        err("CR_DROPPED", "CR is dropped; no field may be changed on a dropped CR", u.cr_number),
+        err(
+          "CR_DROPPED",
+          "CR is dropped; send is_dropped: false to restore it (other fields can change in the same update)",
+          u.cr_number,
+        ),
       );
       continue;
     }
@@ -574,7 +579,7 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
     for (const [name, value] of Object.entries(u.fields)) {
       const def = FIELD_DEFS[name];
       if (!def) {
-        const s = nearest(name, ALLOWED_FIELD_NAMES);
+        const s = name === "sit_end_date" ? "uat_date" : nearest(name, ALLOWED_FIELD_NAMES);
         push(
           err(
             "UNKNOWN_FIELD",
@@ -738,14 +743,14 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
         continue;
       }
 
-      // sit_end_date and uat_date are the same column
+      // Two names for one column (none today; kept as a guard).
       if (touched.has(def.column)) {
         const prev = def.table === "crs" ? crsPatch[def.column] : plannerPatch[def.column];
         if (prev !== normalized) {
           push(
             err(
               "CONFLICTING_FIELDS",
-              `sit_end_date and uat_date are the same field and were sent with different values`,
+              `${name} was sent twice with different values`,
               u.cr_number,
               name,
               value,
@@ -1040,12 +1045,7 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
       }
     };
     recalc("dev_start_date", "dev_end_date", "dev_effort", "dev_end_date");
-    recalc(
-      "sit_start_date",
-      "uat_date",
-      "sit_effort",
-      "sit_end_date" in u.fields ? "sit_end_date" : "uat_date",
-    );
+    recalc("sit_start_date", "uat_date", "sit_effort", "uat_date");
 
     // Date order, checked only for pairs where at least one side changed —
     // existing out-of-order data elsewhere on the CR doesn't block an
@@ -1055,8 +1055,8 @@ export function validateUpdateBatch(body: unknown, ctx: ValidationContext): Vali
     );
     const orderPairs: [keyof PlannerRow, keyof PlannerRow, string, string][] = [
       ["dev_end_date", "sit_start_date", "sit_start_date", "dev_end_date"],
-      ["sit_start_date", "uat_date", "sit_end_date (uat_date)", "sit_start_date"],
-      ["uat_date", "prod_date", "prod_date", "sit_end_date (uat_date)"],
+      ["sit_start_date", "uat_date", "uat_date", "sit_start_date"],
+      ["uat_date", "prod_date", "prod_date", "uat_date"],
     ];
     for (const [earlier, later, laterName, earlierName] of orderPairs) {
       const a = after[earlier] as string | null;
