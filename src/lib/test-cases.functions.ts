@@ -102,9 +102,7 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
   if (crErr) throw new Error(crErr.message);
   if (tcErr) throw new Error(tcErr.message);
 
-  // Only active CRs (not dropped, not deployed to production / closed).
-  const { isActiveCr } = await import("@/lib/cr-active");
-  const crs = (crsRaw ?? []).filter((c) => isActiveCr(c) && (isAdmin || c.tester === userName));
+  const crs = isAdmin ? crsRaw : (crsRaw ?? []).filter((c) => c.tester === userName);
 
   const statusByCr = new Map<string, string>();
   const countByCr = new Map<string, number>();
@@ -363,7 +361,7 @@ export const listSubmittedForApproval = createServerFn({ method: "GET" }).handle
 
   const { data: crs, error: crErr } = await supabaseAdmin
     .from("crs")
-    .select("cr_number, title, application, ba, itpm, workflow_status, is_dropped")
+    .select("cr_number, title, application, ba, itpm")
     .in("cr_number", crNumbers);
   if (crErr) throw new Error(crErr.message);
 
@@ -379,15 +377,13 @@ export const listSubmittedForApproval = createServerFn({ method: "GET" }).handle
     }
   }
 
-  const { isActiveCr } = await import("@/lib/cr-active");
   return (crs ?? [])
     .filter(
       (cr) =>
-        isActiveCr(cr) &&
-        (isAdmin ||
-          cr.ba === userName ||
-          cr.itpm === userName ||
-          (!!cr.application && spocApplications.includes(cr.application))),
+        isAdmin ||
+        cr.ba === userName ||
+        cr.itpm === userName ||
+        (!!cr.application && spocApplications.includes(cr.application)),
     )
     .map((cr) => ({
       ...cr,
