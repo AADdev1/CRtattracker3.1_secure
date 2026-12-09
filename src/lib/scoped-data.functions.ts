@@ -81,7 +81,7 @@ export async function loadScopedCrs(
 ) {
   const columns = crNumber
     ? "*"
-    : "cr_number, title, application, severity, workflow_status, cr_size, date_created, date_modified, ba, itpm, testing_percentage, deployment_stage";
+    : "cr_number, title, application, severity, workflow_status, cr_size, date_created, date_modified, ba, itpm, testing_percentage, deployment_stage, is_dropped";
   let query = db.from("crs").select(columns);
   if (crNumber) query = query.eq("cr_number", crNumber);
   if (options.excludeDropped) query = query.or(NOT_DROPPED_FILTER);
@@ -171,6 +171,8 @@ export const getScopedKpiResults = createServerFn({ method: "GET" })
             cr_size: c.row.cr_size,
             ba: c.row.ba,
             itpm: c.row.itpm,
+            workflow_status: c.row.workflow_status,
+            is_dropped: c.row.is_dropped,
           },
         };
       });

@@ -46,6 +46,8 @@ interface Row {
     cr_size: string | null;
     ba: string | null;
     itpm: string | null;
+    workflow_status?: string | null;
+    is_dropped?: boolean | null;
   } | null;
 }
 
@@ -72,7 +74,16 @@ function WorklistPage() {
     enabled: !noRoleBlocked,
   });
 
-  const rows = q.data ?? [];
+  // Only active CRs' KPIs: dropped CRs and CRs deployed to production /
+  // live and closed (status 28 / 29, either format) are left out, same as
+  // the Dashboard tiles that link here. A CR's own page still shows them.
+  const rows = useMemo(
+    () =>
+      (q.data ?? []).filter(
+        (r) => r.crs?.is_dropped !== true && !/^\s*2[89][\s_]/.test(r.crs?.workflow_status ?? ""),
+      ),
+    [q.data],
+  );
   const kpiOpts = useMemo(() => {
     const m = new Map<string, string>();
     rows.forEach((r) => r.kpis && m.set(r.kpis.id, r.kpis.name));

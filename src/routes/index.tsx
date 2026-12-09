@@ -51,6 +51,7 @@ interface CrListRow {
   ba: string | null;
   itpm: string | null;
   workflow_status: string | null;
+  is_dropped?: boolean | null;
 }
 
 // workflow_status is inconsistently formatted in live data (CSV import
@@ -59,7 +60,14 @@ interface CrListRow {
 // used in deployment.functions.ts's DEPLOYMENT_TERMINAL_WORKFLOW_STATUSES,
 // duplicated here rather than imported since this is Dashboard-local
 // display logic, not a deployment-planning concern.
-const LIVE_AND_CLOSED_STATUSES = new Set(["29_Live and Closed", "29 Live and Closed"]);
+//
+// Finished CRs — 28 Deployed in Production (incl. the Tech Go variant) and
+// 29 Live and Closed — are left out of the whole Dashboard: not counted as
+// active and their KPIs/defects not shown. Matched on the status number so
+// both the code form ("28_…") and the label form ("28 …") are caught.
+function isFinishedStatus(status: string | null): boolean {
+  return !!status && /^\s*2[89][\s_]/.test(status);
+}
 
 function Dashboard() {
   const { isAdmin, role, isLoading: userLoading } = useAppUser();
@@ -112,7 +120,10 @@ function Dashboard() {
       if (appFilter !== "__all__" && c.application !== appFilter) return false;
       return true;
     };
-    const crList = raw.data.crList.filter(matches);
+    // Only active CRs: not dropped, not deployed to production / closed.
+    const crList = raw.data.crList.filter(
+      (c) => matches(c) && c.is_dropped !== true && !isFinishedStatus(c.workflow_status),
+    );
 
     // getScopedKpiResults()/getScopedDefects() hand Admin every role/CR
     // unfiltered — narrowing to a specific user here has to redo the same
@@ -158,12 +169,7 @@ function Dashboard() {
       .sort((a, b) => (b.utilization_pct ?? 0) - (a.utilization_pct ?? 0))
       .slice(0, 10);
     const pendingSize = crList.filter((c) => !c.cr_size).length;
-    // "Active CRs" excludes CRs that are Live and Closed — those are done,
-    // not active work — without narrowing crList itself (Pending Sizing,
-    // KPI counts, and defect stats below are intentionally unaffected).
-    const activeCrs = crList.filter(
-      (c) => !c.workflow_status || !LIVE_AND_CLOSED_STATUSES.has(c.workflow_status),
-    ).length;
+    const activeCrs = crList.length;
     let openDefects = 0;
     let maxAging = 0;
     for (const v of defectStats.values()) {
