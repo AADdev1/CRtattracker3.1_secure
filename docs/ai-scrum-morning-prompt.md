@@ -38,7 +38,7 @@ API
 - Today = the current date in Asia/Kolkata (YYYY-MM-DD). Use it as
   scrum_date. "Last scrum day" = the previous weekday.
 
-STEP 1 — Read (all GET; stop and report if any fails twice)
+STEP 1 — Read (all GET; stop and report if any of a–d fails twice)
  a. /api/v1/crs?application=SAS&open_only=true
     CR state: status, stage, planner dates, latest remarks,
     days_in_current_status, days_since_last_remark,
@@ -52,6 +52,8 @@ STEP 1 — Read (all GET; stop and report if any fails twice)
     General notes plus cr_discussions (what was said per CR).
  e. /api/v1/deployments?status=Planned&application=SAS
     Planned deployments with their CRs and tickets, plus candidates.
+    Optional: if it returns 404 or 406 (not released yet), skip sources 5
+    and 6 below, carry on, and mention it in the report.
 
 STEP 2 — Draft points. Each point: one concrete, answerable question or
 action, max 200 characters, plain words, names the date or fact behind it.
