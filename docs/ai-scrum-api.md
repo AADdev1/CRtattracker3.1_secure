@@ -54,6 +54,8 @@ Every call is written to `ai_api_log`: fetch calls, writes, rejections and auth 
 | GET | `/api/v1/reminders?state=all\|overdue\|due_today\|upcoming` | Milestone reminders |
 | POST | `/api/v1/crs/update` | Batch CR updates, all-or-nothing |
 | POST | `/api/v1/scrum/points` | Open and close points, mark the session processed |
+| GET | `/api/v1/scrum/summary?date=YYYY-MM-DD` | This client's saved after-scrum analysis for the day (`summary: null` if none) |
+| POST | `/api/v1/scrum/summary` | Save the after-scrum analysis (actionables etc.) shown behind the Scrum page's **Actionables** button |
 | GET | `/api/v1/deployments?status=Planned\|Completed\|Cancelled\|all&application=` | Deployments with their CRs and tickets, plus candidates |
 | POST | `/api/v1/deployments` | Create a Planned deployment; assign / unassign CRs and tickets |
 
@@ -176,4 +178,40 @@ Where the values come from:
 - Completing, cancelling or re-dating a deployment stays a human action.
 - Log-only clients get `{status:"log_only", would_apply}`; live clients `{status:"applied", deployment_name, crs_changed, tickets_changed}`. History rows carry `change_source = 'ai'`.
 - Counts toward the client's daily call cap; `idempotency_key` replays like the update API.
+
+### After-scrum summary ("Actionables")
+
+`POST /api/v1/scrum/summary` (scope `write`) saves the analysis the after-scrum task writes. The Scrum page shows it behind the **Actionables** button for that day. There is one per day per client: posting again replaces it, and every call stays in `ai_api_log`.
+
+```json
+{ "source": "ai", "changed_by": "claude-scrum", "scrum_date": "2026-12-10",
+  "idempotency_key": "2026-12-10:after-scrum-summary",
+  "headline": "Scrum summary 2026-12-10 — 6 CRs discussed · 4 points closed · 7 actions · 2 CR updates (applied)",
+  "discussed":     [ { "cr_number": "12345", "text": "Dev end moved to 15-Dec: vendor API change" },
+                     { "ticket_number": "INC-2002", "text": "RCA pending from infra" } ],
+  "actionables":   [ { "action": "Share unit test results", "owner": "Ravi", "due_date": "2026-12-12",
+                       "cr_number": "12345", "bucket": "dev" } ],
+  "cr_changes":    [ { "cr_number": "12345", "field": "dev_end_date", "old_value": "2026-12-10", "new_value": "2026-12-15" } ],
+  "closed_points": [ { "cr_number": "12345", "text": "Is the build ready for SIT?" } ],
+  "still_open":    [ "Dev 2 · ITPM 3 · Tester 1" ],
+  "risks":         [ "Vendor API change may push SIT by a week" ],
+  "needs_human":   [ "Note says 'move UAT' but gives no date for CR 12345" ],
+  "failed_calls":  [] }
+```
+
+- **Required:** `headline` (at most 300 characters). Every list is optional (default `[]`).
+- **Item fields:**
+  - `actionables`: `action` (required, ≤ 500), `owner`, `due_date` (YYYY-MM-DD), `cr_number`, `ticket_number`, `bucket` (`dev` / `itpm` / `tester`).
+  - `discussed` and `closed_points`: `text` (required, ≤ 1000) plus `cr_number` / `ticket_number`.
+  - `cr_changes`: `cr_number`, `field`, `old_value`, `new_value`.
+  - String lists: at most 50 items of ≤ 500 characters each.
+- **CR numbers:** every CR must belong to one of the client's applications (`CR_NOT_FOUND` otherwise). A `CR` prefix is accepted and stripped.
+- **`scrum_date`:** today, or up to 30 days back (`DATE_OUT_OF_WINDOW`).
+- **Unknown properties:** rejected with `INVALID_PAYLOAD`.
+- **Error codes:** `INVALID_PAYLOAD`, `INVALID_DATE`, `DATE_OUT_OF_WINDOW`, `TEXT_TOO_LONG`, `ENUM_MISMATCH`, `CR_NOT_FOUND`.
+- **Responses:**
+  - live client: `200 {status:"applied", scrum_date, saved_at, replaced, saved:{discussed, actionables, cr_changes, closed_points}}`
+  - log-only client: `200 {status:"log_only", would_save}`, and nothing is stored
+  - `503` until the 12-Dec SQL has been run
+- **Limits:** counts toward the daily cap like the other writes; the `idempotency_key` replays.
 

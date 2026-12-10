@@ -74,6 +74,73 @@ export const listScrumDays = createServerFn({ method: "GET" })
     };
   });
 
+/**
+ * The after-scrum analysis for a day ("Actionables" button): what the AI
+ * posted through POST /api/v1/scrum/summary, newest first, with the
+ * client's display name and the titles of the CRs it mentions.
+ */
+export const getScrumSummary = createServerFn({ method: "GET" })
+  .validator(validated(z.object({ date: dateKey })))
+  .handler(async ({ data }) => {
+    await assertScrumViewer();
+    const { db } = await deps();
+    const { normalizeSummaryContent } = await import("@/lib/scrum-summary");
+    const { data: rows, error } = await db
+      .from("scrum_summaries")
+      .select("client_id, headline, content, created_at, updated_at")
+      .eq("scrum_date", data.date)
+      .order("updated_at", { ascending: false });
+    if (error) {
+      if (/scrum_summaries/.test(error.message))
+        return { available: false, summaries: [], titles: {} as Record<string, string | null> };
+      throw new Error(error.message);
+    }
+    const list = (rows ?? []) as {
+      client_id: string;
+      content: unknown;
+      created_at: string;
+      updated_at: string;
+    }[];
+    const names = new Map<string, string>();
+    const titles: Record<string, string | null> = {};
+    if (list.length) {
+      const { data: clients } = await db
+        .from("api_clients")
+        .select("client_id, display_name")
+        .in(
+          "client_id",
+          list.map((r) => r.client_id),
+        );
+      for (const c of (clients ?? []) as { client_id: string; display_name: string | null }[])
+        if (c.display_name) names.set(c.client_id, c.display_name);
+    }
+    const summaries = list.map((r) => ({
+      clientId: r.client_id,
+      clientName: names.get(r.client_id) ?? r.client_id,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      content: normalizeSummaryContent(r.content),
+    }));
+    const crNumbers = [
+      ...new Set(
+        summaries.flatMap((s) => [
+          ...s.content.actionables.map((a) => a.cr_number),
+          ...s.content.discussed.map((d) => d.cr_number),
+          ...s.content.cr_changes.map((c) => c.cr_number),
+        ]),
+      ),
+    ].filter((v): v is string => !!v);
+    if (crNumbers.length) {
+      const { data: crs } = await db
+        .from("crs")
+        .select("cr_number, title")
+        .in("cr_number", crNumbers);
+      for (const c of (crs ?? []) as { cr_number: string; title: string | null }[])
+        titles[c.cr_number] = c.title;
+    }
+    return { available: true, summaries, titles };
+  });
+
 export const getScrumDay = createServerFn({ method: "GET" })
   .validator(validated(z.object({ date: dateKey })))
   .handler(async ({ data }) => {

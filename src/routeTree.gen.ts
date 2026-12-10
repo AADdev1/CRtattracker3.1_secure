@@ -42,6 +42,7 @@ import { Route as ApiV1ScrumAgendaRouteImport } from './routes/api.v1.scrum.agen
 import { Route as ApiV1ScrumNotesRouteImport } from './routes/api.v1.scrum.notes'
 import { Route as ApiV1ScrumPendingRouteImport } from './routes/api.v1.scrum.pending'
 import { Route as ApiV1ScrumPointsRouteImport } from './routes/api.v1.scrum.points'
+import { Route as ApiV1ScrumSummaryRouteImport } from './routes/api.v1.scrum.summary'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -208,6 +209,11 @@ const ApiV1ScrumPointsRoute = ApiV1ScrumPointsRouteImport.update({
   path: '/api/v1/scrum/points',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1ScrumSummaryRoute = ApiV1ScrumSummaryRouteImport.update({
+  id: '/api/v1/scrum/summary',
+  path: '/api/v1/scrum/summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -243,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
   '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
   '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
+  '/api/v1/scrum/summary': typeof ApiV1ScrumSummaryRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByTo {
   '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
   '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
   '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
+  '/api/v1/scrum/summary': typeof ApiV1ScrumSummaryRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -314,6 +322,7 @@ export interface FileRoutesById {
   '/api/v1/scrum/notes': typeof ApiV1ScrumNotesRoute
   '/api/v1/scrum/pending': typeof ApiV1ScrumPendingRoute
   '/api/v1/scrum/points': typeof ApiV1ScrumPointsRoute
+  '/api/v1/scrum/summary': typeof ApiV1ScrumSummaryRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -351,6 +360,7 @@ export interface FileRouteTypes {
     | '/api/v1/scrum/notes'
     | '/api/v1/scrum/pending'
     | '/api/v1/scrum/points'
+    | '/api/v1/scrum/summary'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -386,6 +396,7 @@ export interface FileRouteTypes {
     | '/api/v1/scrum/notes'
     | '/api/v1/scrum/pending'
     | '/api/v1/scrum/points'
+    | '/api/v1/scrum/summary'
   id:
     | '__root__'
     | '/'
@@ -421,6 +432,7 @@ export interface FileRouteTypes {
     | '/api/v1/scrum/notes'
     | '/api/v1/scrum/pending'
     | '/api/v1/scrum/points'
+    | '/api/v1/scrum/summary'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -456,6 +468,7 @@ export interface RootRouteChildren {
   ApiV1ScrumNotesRoute: typeof ApiV1ScrumNotesRoute
   ApiV1ScrumPendingRoute: typeof ApiV1ScrumPendingRoute
   ApiV1ScrumPointsRoute: typeof ApiV1ScrumPointsRoute
+  ApiV1ScrumSummaryRoute: typeof ApiV1ScrumSummaryRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -691,6 +704,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1ScrumPointsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/scrum/summary': {
+      id: '/api/v1/scrum/summary'
+      path: '/api/v1/scrum/summary'
+      fullPath: '/api/v1/scrum/summary'
+      preLoaderRoute: typeof ApiV1ScrumSummaryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -737,6 +757,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1ScrumNotesRoute: ApiV1ScrumNotesRoute,
   ApiV1ScrumPendingRoute: ApiV1ScrumPendingRoute,
   ApiV1ScrumPointsRoute: ApiV1ScrumPointsRoute,
+  ApiV1ScrumSummaryRoute: ApiV1ScrumSummaryRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

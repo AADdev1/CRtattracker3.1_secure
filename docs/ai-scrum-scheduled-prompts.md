@@ -6,7 +6,7 @@ Both use the CR-360 AI API with the client `claude-scrum`.
 | Task | When (IST, Mon–Fri) | What it does |
 |---|---|---|
 | 1. Morning scrum prep | 08:43 | Reads CRs, reminders, yesterday's notes, open points and deployments; adds today's "Points to Discuss". |
-| 2. After-scrum summary | 11:43 | Reads today's notes and discussions; closes answered points, adds action points, applies clearly agreed CR updates, marks the scrum processed, and reports the summary. |
+| 2. After-scrum summary | 11:43 | Reads today's notes and discussions; closes answered points, adds action points, applies clearly agreed CR updates, marks the scrum processed, and saves the analysis that the Scrum page's **Actionables** button shows. |
 
 Two tasks rather than one: each runs at its own time, has its own
 idempotency key, and can be paused on its own.
@@ -29,8 +29,11 @@ idempotency key, and can be paused on its own.
    again (validate and log, change nothing):
    `update public.api_clients set write_mode = 'log_only' where client_id = 'claude-scrum';`
 5. **Daily cap.** Each write endpoint allows 5 accepted calls per client
-   per day. Task 1 uses 1 points call; task 2 uses at most 1 update call
-   and 1 points call.
+   per day. Task 1 uses 1 points call; task 2 uses at most 1 update call,
+   1 points call and 1 summary call.
+6. **Actionables button.** Task 2's analysis is saved through
+   `POST /api/v1/scrum/summary` (needs the 12-Dec SQL) and shown on the
+   Scrum page behind the **Actionables** button for that day.
 
 ## Task 1 — Morning scrum prep (08:43)
 
@@ -147,8 +150,8 @@ STEP 1 — Read (all GET; stop and report if any fails twice)
     same way, keyed by ticket number.
     - Both notes_lines and cr_discussions empty -> stop. Report "No scrum
       notes captured for <today> — nothing processed." Make no writes.
-    - status "processed" or "locked" -> today is already done: write the
-      summary (STEP 5) only, make no writes.
+    - status "processed" or "locked" -> points are already done: skip
+      STEPS 3 and 4, still do STEPS 5 and 6.
  b. /api/v1/scrum/agenda?bucket=all
     Open points: id, cr_number, bucket, point, owner, open_since, source.
  c. /api/v1/crs?cr_numbers=<every CR named in a or b, comma-separated>
@@ -191,7 +194,7 @@ to 15-Dec", "UAT signed off today", "released for UAT". Vague talk
    action point "Update CR <n>: <what> — rejected: <message>"), retry
    ONCE with the rest. 409: re-read that CR, retry once. 429/5xx: report.
 
-STEP 4 — Points (POST /api/v1/scrum/points; one call, always last)
+STEP 4 — Points (POST /api/v1/scrum/points; one call, after STEP 3)
  - close: open points that today's notes clearly answered or showed as
    done. Discussed-but-still-pending points stay open.
  - open: one point per new actionable: "<who> to <what> by <date>",
@@ -214,18 +217,43 @@ STEP 4 — Points (POST /api/v1/scrum/points; one call, always last)
  - 422: fix or drop the offending items, retry ONCE. 409/429/5xx: report.
 Do not call POST /api/v1/deployments in this run.
 
-STEP 5 — Report (your final message)
-- Header: "Scrum summary <today> — <D> CRs discussed · <C> points closed ·
-  <A> actions · <U> CR updates (<applied|log-only>)".
-- Discussed: one line per CR — what was said or decided.
+STEP 5 — Save the analysis (POST /api/v1/scrum/summary; one call)
+The team opens it with the "Actionables" button on the Scrum page, so
+write it for people: short, plain, no internal codes.
+{
+  "source": "ai",
+  "changed_by": "claude-scrum",
+  "scrum_date": "<today>",
+  "idempotency_key": "<today>:after-scrum-summary",
+  "headline": "Scrum summary <today> — <D> CRs discussed · <C> points closed · <A> actions · <U> CR updates (<applied|log-only>)",
+  "discussed":     [ { "cr_number": "12345", "text": "what was said or decided (≤1000)" },
+                     { "ticket_number": "INC-2002", "text": "…" } ],
+  "actionables":   [ { "action": "Share unit test results", "owner": "Ravi",
+                       "due_date": "2026-12-12", "cr_number": "12345", "bucket": "dev" } ],
+  "cr_changes":    [ { "cr_number": "12345", "field": "dev_end_date",
+                       "old_value": "2026-12-10", "new_value": "2026-12-15" } ],
+  "closed_points": [ { "cr_number": "12345", "text": "the point that was closed" } ],
+  "still_open":    [ "Dev 2 · ITPM 3 · Tester 1", "CR 309: 'UAT date?' open 7 working days" ],
+  "risks":         [ "…" ],
+  "needs_human":   [ "anything you couldn't act on: unclear CR, rejected update, ambiguous date or owner" ],
+  "failed_calls":  [ "POST /api/v1/crs/update 422: …" ]
+}
+ - actionables = every action agreed in the scrum (the same ones you
+   opened as points, plus any already covered by an open point), with
+   owner, due date (YYYY-MM-DD, or null) and bucket.
+ - cr_changes = only changes that were actually applied in STEP 3
+   (none in log-only mode). old_value from the STEP 1 CR data.
+ - Leave a list empty ([]) rather than padding it. Use null, not "",
+   for unknown owner / date / CR.
+ - 422: fix the listed fields (CR_NOT_FOUND -> move the CR number into
+   the text and set cr_number null), retry ONCE. 503: the database isn't
+   set up for summaries yet — say so in the report. 429/5xx: report.
+
+STEP 6 — Report (your final message)
+- The headline from STEP 5, then whether the analysis was saved
+  (applied / log-only / failed).
 - Actionables: owner | action | due date | CR or ticket.
-- CR changes made: CR, field, old -> new.
-- Closed points (short).
-- Still open: count per bucket, plus any point open for more than
-  5 working days.
-- Risks / blockers.
-- Needs a human: anything you couldn't act on (unclear CR, rejected
-  update, ambiguous date or owner).
+- CR changes made, points closed, and "needs a human" items.
 - Any call that failed, with its status code and message (no secrets).
 Keep it short enough to read in two minutes.
 ```

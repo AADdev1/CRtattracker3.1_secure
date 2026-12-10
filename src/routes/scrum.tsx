@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, TicketDialog } from "@/components/ticket-dialog";
+import { ScrumActionablesButton } from "@/components/scrum-actionables";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import { PHASE_LABEL, PHASE_ORDER, type ScrumPhase } from "@/lib/scrum-stage";
@@ -182,6 +183,7 @@ function ScrumView() {
       <PageHeader
         title="Scrum"
         description="Every active CR: where it stands, what to discuss, and what was discussed."
+        actions={<ScrumActionablesButton date={date} onOpenCr={setDetailCr} />}
       />
       <PageBody>
         <div className="space-y-4">
