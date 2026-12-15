@@ -59,13 +59,16 @@ export async function findIdempotentReplay(
   };
 }
 
-/** Successful (non-replay) calls today, for the per-day cap. */
+/** Successful (non-replay) POST calls today, for the per-day cap. */
 export async function countCallsToday(ctx: EndpointContext, endpoint: string): Promise<number> {
   const { count, error } = await ctx.db
     .from("ai_api_log")
     .select("id", { count: "exact", head: true })
     .eq("client_id", ctx.client.client_id)
     .eq("endpoint", endpoint)
+    // Only writes count: GET on the same path (e.g. reading the summary)
+    // must not use up the day's write allowance.
+    .eq("http_method", "POST")
     .eq("response_status", 200)
     .is("response_body->idempotent_replay", null)
     .gte("called_at", istDayStartUtc(istDateKey()));
