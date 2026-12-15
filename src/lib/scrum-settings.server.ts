@@ -3,6 +3,7 @@
 // (so the app works before the table is seeded, and a bad value can't take
 // a request down).
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { DEFAULT_TEAM_ROSTER, parseTeamRoster, type TeamRoster } from "@/lib/scrum-summary";
 
 export interface ScrumSettings {
   reminderLeadWorkingDays: Record<string, number>;
@@ -13,6 +14,8 @@ export interface ScrumSettings {
   maxFutureDays: number;
   maxPastDays: number;
   remarksMaxLength: number;
+  /** Dev / QA / ITPM members, for the Actionables tables (key team_roster). */
+  teamRoster: TeamRoster;
 }
 
 export const DEFAULT_SCRUM_SETTINGS: ScrumSettings = {
@@ -33,6 +36,7 @@ export const DEFAULT_SCRUM_SETTINGS: ScrumSettings = {
   maxFutureDays: 90,
   maxPastDays: 30,
   remarksMaxLength: 2000,
+  teamRoster: DEFAULT_TEAM_ROSTER,
 };
 
 function num(v: unknown, fallback: number, min = 0, max = 100_000): number {
@@ -73,5 +77,6 @@ export async function loadScrumSettings(db: SupabaseClient): Promise<ScrumSettin
     maxFutureDays: num(window?.max_future_days, d.maxFutureDays, 1, 3650),
     maxPastDays: num(window?.max_past_days, d.maxPastDays, 0, 3650),
     remarksMaxLength: num(get("remarks_max_length"), d.remarksMaxLength, 50, 20_000),
+    teamRoster: parseTeamRoster(get("team_roster")),
   };
 }

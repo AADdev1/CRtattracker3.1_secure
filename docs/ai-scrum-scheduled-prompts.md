@@ -161,10 +161,26 @@ STEP 1 — Read (all GET; stop and report if any fails twice)
 STEP 2 — Understand the scrum. For every CR discussion and note line,
 work out: which open point(s) it answers (same CR, same topic); any
 decision (new date, status move, owner change); actionables (who does
-what by when); blockers and risks. Note lines can name a CR as
+what by when, and which team it belongs to — see TEAMS); blockers and
+risks. Note lines can name a CR as
 "CR 12345", "12345" or by title — match carefully; if you can't tell
 which CR, treat the line as a general note. Never invent facts: every
 item in your output must trace to a note, a discussion or the API data.
+
+TEAMS — read the text of each actionable and decide its team yourself:
+ - "dev"  = development work: coding, fixes, builds, unit tests, code
+   review, missing requirements to build, dev estimates and dev dates.
+   Dev team: Rahul, Prashant, Gaurav, Anita.
+ - "qa"   = testing work: test cases, SIT/UAT test runs, test results,
+   defects to retest, test sign-off from the testing side.
+   QA / testing team: Rachana.
+ - "itpm" = anything that is not dev or qa: plans and dates, business
+   follow-ups, demos, sign-offs from business, approvals, deployments,
+   vendor / infra chasing. ITPM: Darshit.
+ Go by the work and by who must do the next step: "Rachana to share
+ test cases" -> qa; "R1 to fix the login bug" -> dev (even if the name
+ isn't on the list); "Darshit to get UAT sign-off" -> itpm; "follow up
+ with business on the date" (no owner) -> itpm. Unsure -> itpm.
 
 STEP 3 — CR updates (POST /api/v1/crs/update; one call, skip if nothing)
 Only when the notes state the new value explicitly, e.g. "dev end moved
@@ -198,7 +214,8 @@ STEP 4 — Points (POST /api/v1/scrum/points; one call, after STEP 3)
  - close: open points that today's notes clearly answered or showed as
    done. Discussed-but-still-pending points stay open.
  - open: one point per new actionable: "<who> to <what> by <date>",
-   max 200 characters, bucket "dev" / "tester" / "itpm", owner when
+   max 200 characters, bucket from the team (dev -> "dev", qa ->
+   "tester", itpm -> "itpm"), owner when
    known, cr_number when it's about a CR (none for general items; start
    ticket items with the ticket number, e.g. "[INC-2002] …"). Skip it if
    an open point already covers it. Add the rejected-update points from
@@ -228,8 +245,12 @@ write it for people: short, plain, no internal codes.
   "headline": "Scrum summary <today> — <D> CRs discussed · <C> points closed · <A> actions · <U> CR updates (<applied|log-only>)",
   "discussed":     [ { "cr_number": "12345", "text": "what was said or decided (≤1000)" },
                      { "ticket_number": "INC-2002", "text": "…" } ],
-  "actionables":   [ { "action": "Share unit test results", "owner": "Ravi",
-                       "due_date": "2026-12-12", "cr_number": "12345", "bucket": "dev" } ],
+  "actionables":   [ { "action": "Share unit test results", "owner": "Rahul",
+                       "due_date": "2026-12-12", "cr_number": "12345",
+                       "bucket": "dev", "team": "dev" },
+                     { "action": "Share test cases", "owner": "Rachana",
+                       "due_date": null, "cr_number": "12345",
+                       "bucket": "tester", "team": "qa" } ],
   "cr_changes":    [ { "cr_number": "12345", "field": "dev_end_date",
                        "old_value": "2026-12-10", "new_value": "2026-12-15" } ],
   "closed_points": [ { "cr_number": "12345", "text": "the point that was closed" } ],
@@ -240,7 +261,9 @@ write it for people: short, plain, no internal codes.
 }
  - actionables = every action agreed in the scrum (the same ones you
    opened as points, plus any already covered by an open point), with
-   owner, due date (YYYY-MM-DD, or null) and bucket.
+   owner, due date (YYYY-MM-DD, or null), bucket and team.
+ - team is required on every actionable: "dev", "qa" or "itpm", decided
+   from the text as in TEAMS. The page shows one table per team.
  - cr_changes = only changes that were actually applied in STEP 3
    (none in log-only mode). old_value from the STEP 1 CR data.
  - Leave a list empty ([]) rather than padding it. Use null, not "",
@@ -252,7 +275,8 @@ write it for people: short, plain, no internal codes.
 STEP 6 — Report (your final message)
 - The headline from STEP 5, then whether the analysis was saved
   (applied / log-only / failed).
-- Actionables: owner | action | due date | CR or ticket.
+- Actionables in three groups — Dev, QA, ITPM: owner | action | due
+  date | CR or ticket.
 - CR changes made, points closed, and "needs a human" items.
 - Any call that failed, with its status code and message (no secrets).
 Keep it short enough to read in two minutes.

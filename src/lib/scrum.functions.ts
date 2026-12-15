@@ -84,7 +84,11 @@ export const getScrumSummary = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     await assertScrumViewer();
     const { db } = await deps();
-    const { normalizeSummaryContent } = await import("@/lib/scrum-summary");
+    const [{ normalizeSummaryContent }, { loadScrumSettings }] = await Promise.all([
+      import("@/lib/scrum-summary"),
+      import("@/lib/scrum-settings.server"),
+    ]);
+    const { teamRoster } = await loadScrumSettings(db);
     const { data: rows, error } = await db
       .from("scrum_summaries")
       .select("client_id, headline, content, created_at, updated_at")
@@ -92,7 +96,12 @@ export const getScrumSummary = createServerFn({ method: "GET" })
       .order("updated_at", { ascending: false });
     if (error) {
       if (/scrum_summaries/.test(error.message))
-        return { available: false, summaries: [], titles: {} as Record<string, string | null> };
+        return {
+          available: false,
+          summaries: [],
+          titles: {} as Record<string, string | null>,
+          roster: teamRoster,
+        };
       throw new Error(error.message);
     }
     const list = (rows ?? []) as {
@@ -138,7 +147,7 @@ export const getScrumSummary = createServerFn({ method: "GET" })
       for (const c of (crs ?? []) as { cr_number: string; title: string | null }[])
         titles[c.cr_number] = c.title;
     }
-    return { available: true, summaries, titles };
+    return { available: true, summaries, titles, roster: teamRoster };
   });
 
 export const getScrumDay = createServerFn({ method: "GET" })

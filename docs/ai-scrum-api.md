@@ -190,7 +190,7 @@ Where the values come from:
   "discussed":     [ { "cr_number": "12345", "text": "Dev end moved to 15-Dec: vendor API change" },
                      { "ticket_number": "INC-2002", "text": "RCA pending from infra" } ],
   "actionables":   [ { "action": "Share unit test results", "owner": "Ravi", "due_date": "2026-12-12",
-                       "cr_number": "12345", "bucket": "dev" } ],
+                       "cr_number": "12345", "bucket": "dev", "team": "dev" } ],
   "cr_changes":    [ { "cr_number": "12345", "field": "dev_end_date", "old_value": "2026-12-10", "new_value": "2026-12-15" } ],
   "closed_points": [ { "cr_number": "12345", "text": "Is the build ready for SIT?" } ],
   "still_open":    [ "Dev 2 · ITPM 3 · Tester 1" ],
@@ -201,7 +201,7 @@ Where the values come from:
 
 - **Required:** `headline` (at most 300 characters). Every list is optional (default `[]`).
 - **Item fields:**
-  - `actionables`: `action` (required, ≤ 500), `owner`, `due_date` (YYYY-MM-DD), `cr_number`, `ticket_number`, `bucket` (`dev` / `itpm` / `tester`).
+  - `actionables`: `action` (required, ≤ 500), `owner`, `due_date` (YYYY-MM-DD), `cr_number`, `ticket_number`, `bucket` (`dev` / `itpm` / `tester`), `team` (`dev` / `qa` / `itpm`: the table it goes in on the page, chosen by the AI from the scrum text; when missing, the page guesses from the owner's name in `scrum_settings.team_roster`, then from `bucket`).
   - `discussed` and `closed_points`: `text` (required, ≤ 1000) plus `cr_number` / `ticket_number`.
   - `cr_changes`: `cr_number`, `field`, `old_value`, `new_value`.
   - String lists: at most 50 items of ≤ 500 characters each.

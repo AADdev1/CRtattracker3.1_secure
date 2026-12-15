@@ -21,11 +21,22 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { getScrumSummary } from "@/lib/scrum.functions";
-import { summaryToText, type ScrumSummaryContent } from "@/lib/scrum-summary";
+import {
+  groupActionables,
+  summaryToText,
+  SUMMARY_TEAMS,
+  type ScrumSummaryContent,
+  type SummaryActionable,
+  type TeamRoster,
+} from "@/lib/scrum-summary";
 
 type Result = Awaited<ReturnType<typeof getScrumSummary>>;
 
-const BUCKET_LABEL: Record<string, string> = { dev: "Dev", itpm: "ITPM", tester: "Tester" };
+const TEAM_HINT: Record<string, string> = {
+  dev: "Dev team",
+  qa: "Testing team",
+  itpm: "ITPM, and anything not Dev or QA",
+};
 
 function fmtDay(k: string) {
   return format(new Date(`${k}T00:00:00`), "EEE dd-MMM-yyyy");
@@ -157,7 +168,7 @@ function SummaryBody({
                 className="gap-2"
                 onClick={() => {
                   navigator.clipboard
-                    .writeText(summaryToText(date, s.content))
+                    .writeText(summaryToText(date, s.content, result.roster))
                     .then(() => toast.success("Summary copied"))
                     .catch(() => toast.error("Couldn't copy"));
                 }}
@@ -171,6 +182,7 @@ function SummaryBody({
           <SummarySections
             content={s.content}
             titles={result.titles}
+            roster={result.roster}
             today={format(new Date(), "yyyy-MM-dd")}
             onOpenCr={onOpenCr}
           />
@@ -230,62 +242,93 @@ function Bullets({ items, className }: { items: string[]; className?: string }) 
   );
 }
 
+function ActionablesTable({
+  items,
+  titles,
+  today,
+  onOpenCr,
+}: {
+  items: SummaryActionable[];
+  titles: Record<string, string | null>;
+  today: string;
+  onOpenCr: (cr: string) => void;
+}) {
+  if (!items.length) return <p className="text-sm text-muted-foreground">No actionables.</p>;
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-8">#</TableHead>
+          <TableHead>Action</TableHead>
+          <TableHead className="w-40">Owner</TableHead>
+          <TableHead className="w-24">Due</TableHead>
+          <TableHead className="w-36">CR / Ticket</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((a, i) => (
+          <TableRow key={i}>
+            <TableCell className="text-muted-foreground">{i + 1}</TableCell>
+            <TableCell className="whitespace-pre-wrap">{a.action}</TableCell>
+            <TableCell>{a.owner ?? "—"}</TableCell>
+            <TableCell
+              className={cn(a.due_date && a.due_date < today && "font-medium text-destructive")}
+            >
+              {fmtDate(a.due_date)}
+            </TableCell>
+            <TableCell>
+              <CrRef
+                cr={a.cr_number}
+                ticket={a.ticket_number}
+                titles={titles}
+                onOpenCr={onOpenCr}
+              />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
 function SummarySections({
   content: c,
   titles,
+  roster,
   today,
   onOpenCr,
 }: {
   content: ScrumSummaryContent;
   titles: Record<string, string | null>;
+  roster: TeamRoster;
   today: string;
   onOpenCr: (cr: string) => void;
 }) {
+  const groups = groupActionables(c.actionables, roster);
   return (
     <div className="space-y-6">
-      <Section title={`Actionables (${c.actionables.length})`}>
-        {c.actionables.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-8">#</TableHead>
-                <TableHead>Action</TableHead>
-                <TableHead className="w-36">Owner</TableHead>
-                <TableHead className="w-24">Due</TableHead>
-                <TableHead className="w-36">CR / Ticket</TableHead>
-                <TableHead className="w-20">Bucket</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {c.actionables.map((a, i) => (
-                <TableRow key={i}>
-                  <TableCell className="text-muted-foreground">{i + 1}</TableCell>
-                  <TableCell className="whitespace-pre-wrap">{a.action}</TableCell>
-                  <TableCell>{a.owner ?? "—"}</TableCell>
-                  <TableCell
-                    className={cn(
-                      a.due_date && a.due_date < today && "font-medium text-destructive",
-                    )}
-                  >
-                    {fmtDate(a.due_date)}
-                  </TableCell>
-                  <TableCell>
-                    <CrRef
-                      cr={a.cr_number}
-                      ticket={a.ticket_number}
-                      titles={titles}
-                      onOpenCr={onOpenCr}
-                    />
-                  </TableCell>
-                  <TableCell>{a.bucket ? BUCKET_LABEL[a.bucket] : "—"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <p className="text-sm text-muted-foreground">No actionables.</p>
-        )}
-      </Section>
+      {SUMMARY_TEAMS.map(({ key, label }) => {
+        const members = roster[key];
+        return (
+          <section key={key} className="space-y-2" data-team={key}>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                {label} actionables ({groups[key].length})
+              </h3>
+              <span className="text-xs text-muted-foreground">
+                {TEAM_HINT[key]}
+                {members.length ? ` · ${members.join(", ")}` : ""}
+              </span>
+            </div>
+            <ActionablesTable
+              items={groups[key]}
+              titles={titles}
+              today={today}
+              onOpenCr={onOpenCr}
+            />
+          </section>
+        );
+      })}
 
       {c.discussed.length > 0 && (
         <Section title={`Discussed (${c.discussed.length})`}>

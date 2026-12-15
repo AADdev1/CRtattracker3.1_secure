@@ -17,6 +17,8 @@ export interface SummaryActionable {
   cr_number: string | null;
   ticket_number: string | null;
   bucket: SummaryBucket | null;
+  /** Which table it goes in, decided by the AI from the scrum text. */
+  team: SummaryTeam | null;
 }
 export interface SummaryCrChange {
   cr_number: string;
@@ -188,6 +190,7 @@ export function parseSummaryContent(body: Record<string, unknown>): {
     "cr_number",
     "ticket_number",
     "bucket",
+    "team",
   ]).map(({ item, path }) => {
     const due = optText(item.due_date, `${path}.due_date`, 10);
     if (due && !validDate(due))
@@ -195,6 +198,9 @@ export function parseSummaryContent(body: Record<string, unknown>): {
     const bucket = optText(item.bucket, `${path}.bucket`, 10);
     if (bucket && !BUCKETS.includes(bucket as SummaryBucket))
       err("ENUM_MISMATCH", `${path}.bucket`, `bucket must be ${BUCKETS.join(", ")}`, bucket);
+    const team = optText(item.team, `${path}.team`, 10);
+    if (team && !isTeam(team))
+      err("ENUM_MISMATCH", `${path}.team`, `team must be ${TEAM_KEYS.join(", ")}`, team);
     return {
       action: reqText(item.action, `${path}.action`, SUMMARY_TEXT.action),
       owner: optText(item.owner, `${path}.owner`, SUMMARY_TEXT.owner),
@@ -203,6 +209,7 @@ export function parseSummaryContent(body: Record<string, unknown>): {
       ticket_number: optText(item.ticket_number, `${path}.ticket_number`, SUMMARY_TEXT.ref),
       bucket:
         bucket && BUCKETS.includes(bucket as SummaryBucket) ? (bucket as SummaryBucket) : null,
+      team: team && isTeam(team) ? team : null,
     };
   });
 
@@ -245,6 +252,105 @@ export function parseSummaryContent(body: Record<string, unknown>): {
   };
 }
 
+// ─────────────── Teams (Dev / QA / ITPM tables in the pop-up) ───────────────
+
+export type SummaryTeam = "dev" | "qa" | "itpm";
+export const SUMMARY_TEAMS: { key: SummaryTeam; label: string }[] = [
+  { key: "dev", label: "Dev" },
+  { key: "qa", label: "QA" },
+  { key: "itpm", label: "ITPM" },
+];
+const TEAM_KEYS: SummaryTeam[] = ["dev", "qa", "itpm"];
+function isTeam(v: unknown): v is SummaryTeam {
+  return TEAM_KEYS.includes(v as SummaryTeam);
+}
+
+/** Who is in which team. Stored in scrum_settings.team_roster; this is the default. */
+export interface TeamRoster {
+  dev: string[];
+  qa: string[];
+  itpm: string[];
+}
+export const DEFAULT_TEAM_ROSTER: TeamRoster = {
+  dev: ["Rahul", "Prashant", "Gaurav", "Anita"],
+  qa: ["Rachana"],
+  itpm: ["Darshit"],
+};
+
+// Words that name a team rather than a person ("Testing team", "Dev", "QA").
+const TEAM_WORDS: Record<SummaryTeam, string[]> = {
+  dev: ["dev", "devs", "developer", "developers", "development"],
+  qa: ["qa", "test", "tester", "testers", "testing"],
+  itpm: ["itpm", "pm", "pmo"],
+};
+
+/** Read scrum_settings.team_roster; anything missing or malformed falls back to the default. */
+export function parseTeamRoster(v: unknown): TeamRoster {
+  if (!isObj(v)) return DEFAULT_TEAM_ROSTER;
+  const names = (x: unknown, fallback: string[]) =>
+    Array.isArray(x)
+      ? x.filter((n): n is string => typeof n === "string" && !!n.trim()).map((n) => n.trim())
+      : fallback;
+  return {
+    dev: names(v.dev, DEFAULT_TEAM_ROSTER.dev),
+    qa: names(v.qa, DEFAULT_TEAM_ROSTER.qa),
+    itpm: names(v.itpm, DEFAULT_TEAM_ROSTER.itpm),
+  };
+}
+
+function words(v: string): string[] {
+  return v
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/**
+ * Which table an actionable goes in.
+ * 1. The team the AI chose after reading the scrum text (`team`).
+ * 2. Not given (older summaries): the owner — the team of the first roster
+ *    name (or team word, e.g. "Testing team") in it. "Rahul Sharma" matches "Rahul".
+ * 3. No match: the bucket the AI gave it (dev -> Dev, tester -> QA).
+ * 4. Anything else -> ITPM.
+ */
+export function teamOf(
+  a: Pick<SummaryActionable, "owner" | "bucket"> & { team?: SummaryTeam | null },
+  roster: TeamRoster = DEFAULT_TEAM_ROSTER,
+): SummaryTeam {
+  if (a.team && isTeam(a.team)) return a.team;
+  if (a.owner) {
+    const ow = words(a.owner);
+    let best: { team: SummaryTeam; at: number } | null = null;
+    for (const { key } of SUMMARY_TEAMS) {
+      const candidates = [...roster[key].map(words), ...TEAM_WORDS[key].map((w) => [w])];
+      for (const cw of candidates) {
+        if (!cw.length) continue;
+        // every word of the roster name, in order, somewhere in the owner
+        for (let i = 0; i + cw.length <= ow.length; i++) {
+          if (cw.every((w, j) => ow[i + j] === w)) {
+            if (!best || i < best.at) best = { team: key, at: i };
+            break;
+          }
+        }
+      }
+    }
+    if (best) return best.team;
+  }
+  if (a.bucket === "dev") return "dev";
+  if (a.bucket === "tester") return "qa";
+  return "itpm";
+}
+
+/** Actionables split into the three tables, keeping their order. */
+export function groupActionables(
+  list: SummaryActionable[],
+  roster: TeamRoster = DEFAULT_TEAM_ROSTER,
+): Record<SummaryTeam, SummaryActionable[]> {
+  const out: Record<SummaryTeam, SummaryActionable[]> = { dev: [], qa: [], itpm: [] };
+  for (const a of list) out[teamOf(a, roster)].push(a);
+  return out;
+}
+
 /** Read a stored content blob defensively (for the page). */
 export function normalizeSummaryContent(raw: unknown): ScrumSummaryContent {
   const o = isObj(raw) ? raw : {};
@@ -266,6 +372,7 @@ export function normalizeSummaryContent(raw: unknown): ScrumSummaryContent {
       cr_number: str(a.cr_number),
       ticket_number: str(a.ticket_number),
       bucket: BUCKETS.includes(a.bucket as SummaryBucket) ? (a.bucket as SummaryBucket) : null,
+      team: isTeam(a.team) ? a.team : null,
     })),
     cr_changes: arr(o.cr_changes).map((c) => ({
       cr_number: str(c.cr_number) ?? "",
@@ -285,23 +392,31 @@ export function normalizeSummaryContent(raw: unknown): ScrumSummaryContent {
 }
 
 /** Plain-text version for copying into chat or email. */
-export function summaryToText(date: string, s: ScrumSummaryContent): string {
+export function summaryToText(
+  date: string,
+  s: ScrumSummaryContent,
+  roster: TeamRoster = DEFAULT_TEAM_ROSTER,
+): string {
   const lines: string[] = [s.headline || `Scrum summary ${date}`, ""];
   const ref = (cr: string | null, t: string | null) =>
     [cr ? `CR ${cr}` : null, t].filter(Boolean).join(" / ");
   if (s.actionables.length) {
-    lines.push("Actionables");
-    for (const a of s.actionables) {
-      const bits = [
-        a.owner,
-        a.due_date ? `by ${a.due_date}` : null,
-        ref(a.cr_number, a.ticket_number),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      lines.push(`- ${a.action}${bits ? ` (${bits})` : ""}`);
+    const groups = groupActionables(s.actionables, roster);
+    for (const { key, label } of SUMMARY_TEAMS) {
+      if (!groups[key].length) continue;
+      lines.push(`${label} actionables`);
+      for (const a of groups[key]) {
+        const bits = [
+          a.owner,
+          a.due_date ? `by ${a.due_date}` : null,
+          ref(a.cr_number, a.ticket_number),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        lines.push(`- ${a.action}${bits ? ` (${bits})` : ""}`);
+      }
+      lines.push("");
     }
-    lines.push("");
   }
   const section = (title: string, rows: string[]) => {
     if (!rows.length) return;

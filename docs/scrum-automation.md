@@ -47,7 +47,9 @@ state of every CR mentioned. Then it:
    - **It may change:** planner dates (dev, SIT, UAT, demos, sign-off), dev resource, testing %, planner remarks, and status.
    - **It never changes:** drop / hard drop, CR size, deployment or prod dates, deployment stage, title, application, BA / ITPM, or any CSV field.
 2. **Closes** the points the scrum clearly answered. Points that were discussed but are still pending stay open.
-3. **Adds action points** in the form "who to do what by when".
+3. **Adds action points** in the form "who to do what by when", and
+   decides from the text whether each one is **Dev**, **QA** or **ITPM**
+   work (see the next section).
 4. **Marks the scrum processed.**
 5. **Saves the analysis** for the Actionables button.
 
@@ -62,7 +64,12 @@ that day's analysis.
 
 The pop-up shows:
 - **Headline:** CRs discussed · points closed · actions · CR updates.
-- **Actionables:** action, owner, due date (red when overdue), CR or ticket, bucket.
+- **Actionables, in three tables:**
+  - **Dev:** development work (coding, fixes, builds, unit tests). Team: Rahul, Prashant, Gaurav, Anita.
+  - **QA:** testing work (test cases, SIT / UAT test runs, test results, retests). Team: Rachana.
+  - **ITPM:** anything that is not Dev or QA (dates, business follow-ups, demos, sign-offs, deployments). Team: Darshit.
+
+  Each row shows the action, owner, due date (red when overdue), and CR or ticket.
 - **Discussed:** one line per CR or ticket.
 - **CR changes made:** field, old value → new value.
 - **Points closed.**
@@ -75,6 +82,18 @@ number opens its details.
 
 If the pop-up says *"No analysis for this day yet"*, the after-scrum task
 hasn't run yet, or it found no notes.
+
+### How the AI picks Dev, QA or ITPM
+
+The AI reads what each action is about and who has to do the next step,
+then puts it in a table. It goes by the work, not just the name. For
+example, *"Rahul to retest the defect"* goes to QA, because it's testing
+work. An owner the AI doesn't know, like *"R1 to fix the login bug"*,
+goes to Dev because it's coding work. When it can't tell, it uses ITPM.
+
+Summaries saved before 15-Dec-2026 have no team from the AI. For those,
+the page uses the owner's name: names on the team list go to their team,
+and everyone else goes by the old bucket (Dev, Tester or ITPM).
 
 ## Safety rules
 
@@ -131,6 +150,18 @@ A Claude chat or task in any other environment, such as **Default**, gets
 - **Change what the AI does:** edit the prompt in
   `docs/ai-scrum-scheduled-prompts.md`, then ask Claude to update the
   matching scheduled task with the same text.
+- **Someone joins or leaves a team:** change the names in the TEAMS
+  part of the after-scrum prompt in `docs/ai-scrum-scheduled-prompts.md`,
+  and ask Claude to update the scheduled task. To change the names the
+  page falls back on for older summaries, run this in Supabase (it
+  replaces the whole list):
+  ```sql
+  insert into public.scrum_settings (key, value, description)
+  values ('team_roster',
+          '{"dev":["Rahul","Prashant","Gaurav","Anita"],"qa":["Rachana"],"itpm":["Darshit"]}',
+          'Who is in which team, for the Actionables tables')
+  on conflict (key) do update set value = excluded.value, updated_at = now();
+  ```
 - **Rotate the secret:**
   1. Run `node scripts/create-api-client.mjs --client-id claude-scrum --rotate-secret`.
   2. Run the SQL it prints.
