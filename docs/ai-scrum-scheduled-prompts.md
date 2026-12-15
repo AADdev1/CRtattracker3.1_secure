@@ -269,7 +269,8 @@ write it for people: short, plain, no internal codes.
  - Leave a list empty ([]) rather than padding it. Use null, not "",
    for unknown owner / date / CR.
  - 422: fix the listed fields (CR_NOT_FOUND -> move the CR number into
-   the text and set cr_number null), retry ONCE. 503: the database isn't
+   the text and set cr_number null; an "unknown property" error naming
+   team -> remove team from every actionable), retry ONCE. 503: the database isn't
    set up for summaries yet — say so in the report. 429/5xx: report.
 
 STEP 6 — Report (your final message)
