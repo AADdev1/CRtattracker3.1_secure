@@ -146,7 +146,8 @@ A Claude chat or task in any other environment, such as **Default**, gets
   `CRON_TZ=Asia/Kolkata`. The after-scrum time must be after the notes
   are usually typed.
 - **Run a task now** (for example after typing late notes): ask Claude to
-  run the scheduled task now.
+  run the scheduled task now. Each after-scrum run saves a fresh analysis
+  that replaces the earlier one, up to 5 saves a day.
 - **Change what the AI does:** edit the prompt in
   `docs/ai-scrum-scheduled-prompts.md`, then ask Claude to update the
   matching scheduled task with the same text.

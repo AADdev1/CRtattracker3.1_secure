@@ -157,6 +157,11 @@ STEP 1 — Read (all GET; stop and report if any fails twice)
  c. /api/v1/crs?cr_numbers=<every CR named in a or b, comma-separated>
     Current status, planner dates and owners (dev_resource, tester, itpm,
     ba). Max 50 per call; split if needed.
+ d. /api/v1/scrum/summary?date=<today>
+    The analysis already saved today, if any (summary is null if none).
+    When STEPS 3 and 4 are skipped, an earlier run made today's CR
+    changes and closed today's points: keep its cr_changes and
+    closed_points in your STEP 5 save.
 
 STEP 2 — Understand the scrum. For every CR discussion and note line,
 work out: which open point(s) it answers (same CR, same topic); any
@@ -241,7 +246,7 @@ write it for people: short, plain, no internal codes.
   "source": "ai",
   "changed_by": "claude-scrum",
   "scrum_date": "<today>",
-  "idempotency_key": "<today>:after-scrum-summary",
+  "idempotency_key": "<today>:after-scrum-summary:<HHMM>",
   "headline": "Scrum summary <today> — <D> CRs discussed · <C> points closed · <A> actions · <U> CR updates (<applied|log-only>)",
   "discussed":     [ { "cr_number": "12345", "text": "what was said or decided (≤1000)" },
                      { "ticket_number": "INC-2002", "text": "…" } ],
@@ -259,13 +264,19 @@ write it for people: short, plain, no internal codes.
   "needs_human":   [ "anything you couldn't act on: unclear CR, rejected update, ambiguous date or owner" ],
   "failed_calls":  [ "POST /api/v1/crs/update 422: …" ]
 }
+ - <HHMM> = the time this run started, Asia/Kolkata, 24-hour (e.g.
+   1143). Keep the same key if you retry within this run. Each run saves
+   a fresh analysis that replaces the earlier one for the day, so a
+   re-run after late notes refreshes the Actionables pop-up.
  - actionables = every action agreed in the scrum (the same ones you
    opened as points, plus any already covered by an open point), with
    owner, due date (YYYY-MM-DD, or null), bucket and team.
  - team is required on every actionable: "dev", "qa" or "itpm", decided
    from the text as in TEAMS. The page shows one table per team.
  - cr_changes = only changes that were actually applied in STEP 3
-   (none in log-only mode). old_value from the STEP 1 CR data.
+   (none in log-only mode), old_value from the STEP 1 CR data; plus,
+   when STEPS 3 and 4 were skipped, the cr_changes and closed_points
+   kept from STEP 1d. The headline counts include them.
  - Leave a list empty ([]) rather than padding it. Use null, not "",
    for unknown owner / date / CR.
  - 422: fix the listed fields (CR_NOT_FOUND -> move the CR number into
