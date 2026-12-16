@@ -281,11 +281,6 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                             View Results
                           </Link>
                         </Button>
-                        <Button size="sm" variant="ghost" asChild>
-                          <Link to="/test-results/$crNumber" params={{ crNumber: c.cr_number }}>
-                            Observations
-                          </Link>
-                        </Button>
                       </TableCell>
                     </TableRow>
                   );

@@ -1,8 +1,7 @@
-// Navigation model for the testing view (src/routes/test-results.$crNumber.tsx):
-// every screenshot of every test case becomes one "slide", in test case
-// order, so the reviewer can step through all the evidence with the arrow
-// keys. A test case with no screenshot still gets one slide, so its
-// observations ("on the test case") can be seen and raised.
+// Navigation model for the full-size screenshot preview on the Test Results
+// page (src/components/test-review/screenshot-preview.tsx): every
+// screenshot becomes one "slide", in test case order, so the reviewer can
+// step through the evidence with the arrow keys.
 //
 // Pure functions, no server imports: callers pass test case numbers already
 // normalized with normalizeDigits().
@@ -179,4 +178,43 @@ export function matchesStatusFilter(
       !!userName && (o.raised_by === userName || o.remarks.some((r) => r.created_by === userName))
     );
   return true;
+}
+
+// ─────────────── Screenshot references in text ───────────────
+//
+// People point at a screenshot in an observation or remark by writing its
+// test case and screenshot number: "TC1FR20" (TC1, screenshot 20), also
+// "TC1 FR 20", "TC1(20)" or "TC1 (20)" — the last two match the upload
+// file names. These are shown as links to that screenshot.
+
+const SHOT_REF_RE = /\bTC\s*0*(\d+)\s*[-_]?\s*(?:FR\s*0*(\d+)|\(\s*0*(\d+)\s*\))/gi;
+
+export type TextPart =
+  { type: "text"; text: string } | { type: "ref"; text: string; tc: number; seq: number };
+
+export function splitShotRefs(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let last = 0;
+  for (const m of text.matchAll(SHOT_REF_RE)) {
+    const start = m.index ?? 0;
+    if (start > last) parts.push({ type: "text", text: text.slice(last, start) });
+    parts.push({ type: "ref", text: m[0], tc: Number(m[1]), seq: Number(m[2] ?? m[3]) });
+    last = start + m[0].length;
+  }
+  if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
+  return parts;
+}
+
+/** Lookup key for a screenshot by test case number and sequence ("1:20"). */
+export function shotRefKey(tcNumber: string | number, sequence: number): string {
+  return `${Number(normalizeTc(tcNumber))}:${sequence}`;
+}
+
+function normalizeTc(tc: string | number): string {
+  return typeof tc === "number" ? String(tc) : tc.replace(/\D+/g, "") || "NaN";
+}
+
+/** How a screenshot is written in text, e.g. "TC1FR20". */
+export function shotRefText(tcNumber: string, sequence: number): string {
+  return `TC${normalizeTc(tcNumber).replace(/^0+(?=\d)/, "")}FR${sequence}`;
 }

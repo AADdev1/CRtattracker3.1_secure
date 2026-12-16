@@ -1,13 +1,15 @@
-// The observations panel of the testing view. It slides in from the right
-// edge when the mouse reaches it (or with the O key), over the screenshot,
-// so the screenshot itself never shrinks.
+// The observations window of the full-size screenshot preview. It slides in
+// from the right edge when the mouse reaches it (or with the O key), over
+// the screenshot, so the screenshot itself never shrinks.
 //
-//  - Top: a box to raise a new observation. It is always attached to the
-//    screenshot on screen (or to the test case, on a test case with no
-//    screenshot).
+//  - Top: "Add observation" opens a box to raise a new observation. It is
+//    always attached to the screenshot on screen.
 //  - Below: the existing observations, each labelled with its screenshot.
 //    Clicking one takes the reviewer to that screenshot; "Show more" opens
-//    its remarks, where people reply, close or reopen.
+//    its remarks. On an open observation people add remarks, and the
+//    Tester adds clarifications (optionally with a new screenshot).
+//  - "TC1FR20" (TC1, screenshot 20) or "TC1(20)" written anywhere in the
+//    text becomes a link to that screenshot.
 import { useMutation } from "@tanstack/react-query";
 import { forwardRef, useRef, useState, type ReactNode } from "react";
 import {
@@ -20,6 +22,7 @@ import {
   Paperclip,
   Pin,
   PinOff,
+  Plus,
   RotateCcw,
   Send,
   X,
@@ -42,6 +45,8 @@ import {
   matchesStatusFilter,
   observationsForSlide,
   shotLabel,
+  shotRefText,
+  splitShotRefs,
   type ObservationScope,
   type ReviewShot,
   type Slide,
@@ -65,6 +70,14 @@ function formatWhen(iso: string): string {
   });
 }
 
+/** Where a screenshot reference in text points to. */
+export interface ShotLink {
+  /** e.g. "TC1 · Screenshot (20)" */
+  label: string;
+  open: () => void;
+}
+export type ResolveShotRef = (tc: number, seq: number) => ShotLink | null;
+
 export interface ObservationPanelProps {
   open: boolean;
   pinned: boolean;
@@ -76,8 +89,8 @@ export interface ObservationPanelProps {
   slide: Slide | null;
   observations: Observation[];
   permissions: ObservationPermissions;
-  /** The CR's Tester can attach a new screenshot to a reply. */
-  canAttach: boolean;
+  /** Testers reply with clarifications and can attach a new screenshot. */
+  isTester: boolean;
   userName: string | null;
   filter: StatusFilter;
   onFilter: (f: StatusFilter) => void;
@@ -91,6 +104,10 @@ export interface ObservationPanelProps {
   tcIdByNorm: Map<string, string>;
   onJumpToObservation: (o: Observation) => void;
   onJumpToShot: (shotId: string) => void;
+  resolveShotRef: ResolveShotRef;
+  /** The new-observation box is open. */
+  composing: boolean;
+  onComposing: (v: boolean) => void;
   draft: string;
   onDraft: (text: string) => void;
   onChanged: () => void;
@@ -176,10 +193,14 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
           slide={slide}
           canRaise={permissions.canRaise}
           canRemark={permissions.canRemark}
+          isTester={props.isTester}
+          composing={props.composing}
+          onComposing={props.onComposing}
           draft={props.draft}
           onDraft={props.onDraft}
           onRaised={(id) => {
             setExpanded((prev) => new Set(prev).add(id));
+            props.onComposing(false);
             props.onChanged();
           }}
         />
@@ -251,11 +272,12 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
                 crNumber={props.crNumber}
                 shotsById={props.shotsById}
                 permissions={permissions}
-                canAttach={props.canAttach}
+                isTester={props.isTester}
                 expanded={expanded.has(o.id)}
                 onToggle={() => toggle(o.id)}
                 onJump={() => props.onJumpToObservation(o)}
                 onJumpToShot={props.onJumpToShot}
+                resolveShotRef={props.resolveShotRef}
                 onChanged={props.onChanged}
               />
             );
@@ -305,18 +327,36 @@ const NewObservation = forwardRef<
     slide: Slide | null;
     canRaise: boolean;
     canRemark: boolean;
+    isTester: boolean;
+    composing: boolean;
+    onComposing: (v: boolean) => void;
     draft: string;
     onDraft: (t: string) => void;
     onRaised: (id: string) => void;
   }
->(function NewObservation({ crNumber, slide, canRaise, canRemark, draft, onDraft, onRaised }, ref) {
+>(function NewObservation(
+  {
+    crNumber,
+    slide,
+    canRaise,
+    canRemark,
+    isTester,
+    composing,
+    onComposing,
+    draft,
+    onDraft,
+    onRaised,
+  },
+  ref,
+) {
   const [error, setError] = useState<string | null>(null);
+  const testCaseId = slide && !slide.tc.id.startsWith("missing:") ? slide.tc.id : null;
   const raise = useMutation({
     mutationFn: () =>
       raiseObservation({
         data: {
           crNumber,
-          testCaseId: slide!.tc.id,
+          testCaseId: testCaseId!,
           screenshotId: slide!.shot?.id ?? null,
           subject: draft,
         },
@@ -333,8 +373,37 @@ const NewObservation = forwardRef<
   if (!canRaise) {
     return (
       <div className="border-b bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-        Only the CR's BA, or a Business User of its application, can raise observations.
-        {canRemark ? " You can reply under the ones below." : " You can read them below."}
+        Only the CR's BA, or a Business User of its application, can add observations.
+        {canRemark
+          ? isTester
+            ? " You can clarify under the open ones below."
+            : " You can add remarks under the open ones below."
+          : " You can read them below."}
+      </div>
+    );
+  }
+  if (!testCaseId) {
+    return (
+      <div className="border-b bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
+        This screenshot's test case no longer exists, so no new observation can be added here.
+      </div>
+    );
+  }
+  const where = `TC${slide.tc.test_case_number} · ${
+    slide.shot ? shotLabel(slide.shot.sequence) : "the test case"
+  }`;
+  if (!composing) {
+    return (
+      <div className="border-b px-4 py-3">
+        <Button
+          size="sm"
+          className="w-full"
+          data-testid="add-observation"
+          onClick={() => onComposing(true)}
+          title={`Add an observation on ${where} (N)`}
+        >
+          <Plus className="mr-1 size-4" /> Add observation
+        </Button>
       </div>
     );
   }
@@ -347,12 +416,12 @@ const NewObservation = forwardRef<
         <Camera className="size-3.5" />
         New observation on{" "}
         <span className="font-medium text-foreground" data-testid="new-observation-target">
-          TC{slide.tc.test_case_number} ·{" "}
-          {slide.shot ? shotLabel(slide.shot.sequence) : "the test case (no screenshot)"}
+          {where}
         </span>
       </div>
       <Textarea
         ref={ref}
+        autoFocus
         value={draft}
         onChange={(e) => onDraft(e.target.value)}
         onKeyDown={(e) => {
@@ -363,23 +432,70 @@ const NewObservation = forwardRef<
         }}
         rows={3}
         maxLength={REMARK_MAX}
-        placeholder={
-          slide.shot
-            ? "What did you observe on this screenshot?"
-            : "What did you observe on this test case?"
-        }
+        placeholder="What did you observe on this screenshot?"
         aria-label="New observation"
       />
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-muted-foreground">Ctrl + Enter to add</span>
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-[11px] text-muted-foreground">Ctrl + Enter to save</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setError(null);
+            onComposing(false);
+          }}
+        >
+          Cancel
+        </Button>
         <Button size="sm" disabled={!draft.trim() || raise.isPending} onClick={submit}>
-          {raise.isPending ? "Adding…" : "Add observation"}
+          {raise.isPending ? "Saving…" : "Save observation"}
         </Button>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 });
+
+/** Text with "TC1FR20"-style references shown as links to the screenshot. */
+function LinkedText({ text, resolve }: { text: string; resolve: ResolveShotRef }) {
+  const parts = splitShotRefs(text);
+  if (parts.length === 1 && parts[0].type === "text") return <>{text}</>;
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (p.type === "text") return <span key={i}>{p.text}</span>;
+        const link = resolve(p.tc, p.seq);
+        if (!link)
+          return (
+            <span
+              key={i}
+              className="underline decoration-dotted underline-offset-2"
+              title={`TC${p.tc} has no screenshot ${p.seq} on this CR`}
+            >
+              {p.text}
+            </span>
+          );
+        return (
+          <a
+            key={i}
+            href="#"
+            data-testid="shot-ref"
+            title={`Go to ${link.label}`}
+            className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              link.open();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {p.text}
+          </a>
+        );
+      })}
+    </>
+  );
+}
 
 function ObservationItem({
   observation: o,
@@ -390,11 +506,12 @@ function ObservationItem({
   crNumber,
   shotsById,
   permissions,
-  canAttach,
+  isTester,
   expanded,
   onToggle,
   onJump,
   onJumpToShot,
+  resolveShotRef,
   onChanged,
 }: {
   observation: Observation;
@@ -405,11 +522,12 @@ function ObservationItem({
   crNumber: string;
   shotsById: Map<string, ReviewShot>;
   permissions: ObservationPermissions;
-  canAttach: boolean;
+  isTester: boolean;
   expanded: boolean;
   onToggle: () => void;
   onJump: () => void;
   onJumpToShot: (shotId: string) => void;
+  resolveShotRef: ResolveShotRef;
   onChanged: () => void;
 }) {
   const [subjectOpen, setSubjectOpen] = useState(false);
@@ -475,7 +593,7 @@ function ObservationItem({
           )}
           data-testid="observation-subject"
         >
-          {o.subject}
+          <LinkedText text={o.subject} resolve={resolveShotRef} />
         </div>
         <div className="text-xs text-muted-foreground">
           {o.raised_by} ({o.raised_by_role}) · {formatWhen(o.created_at)}
@@ -507,14 +625,18 @@ function ObservationItem({
             ? "Show less"
             : replies.length
               ? `Show more · ${replies.length} remark${replies.length === 1 ? "" : "s"}`
-              : "Show more · reply"}
+              : isOpen && permissions.canRemark
+                ? isTester
+                  ? "Show more · clarify"
+                  : "Show more · add remark"
+                : "Show more"}
         </button>
       </div>
 
       {!expanded && latest && (
         <div className="mx-3 mb-3 line-clamp-2 rounded bg-muted/60 px-2 py-1.5 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{latest.created_by}:</span>{" "}
-          {latest.remark_text}
+          <LinkedText text={latest.remark_text} resolve={resolveShotRef} />
         </div>
       )}
 
@@ -537,14 +659,20 @@ function ObservationItem({
                       {r.created_by_role}) · {formatWhen(r.created_at)}
                       {r.kind === "close" && <KindTag tone="green">closed it</KindTag>}
                       {r.kind === "reopen" && <KindTag tone="amber">reopened it</KindTag>}
+                      {r.kind === "remark" && r.created_by_role === "Tester" && (
+                        <KindTag tone="blue">Clarification</KindTag>
+                      )}
                     </div>
-                    <div className="mt-0.5 whitespace-pre-wrap break-words">{r.remark_text}</div>
+                    <div className="mt-0.5 whitespace-pre-wrap break-words">
+                      <LinkedText text={r.remark_text} resolve={resolveShotRef} />
+                    </div>
                     {att && (
                       <button
                         type="button"
                         onClick={() => onJumpToShot(att.id)}
                         className="mt-1.5 inline-flex items-center gap-1.5 rounded border bg-muted px-1.5 py-1 text-[11px] hover:bg-muted/70"
                         title="Go to this screenshot"
+                        data-testid="remark-attachment"
                       >
                         {att.url ? (
                           <img
@@ -555,7 +683,10 @@ function ObservationItem({
                         ) : (
                           <ImageIcon className="size-3" />
                         )}
-                        Attached {shotLabel(att.sequence)}
+                        New screenshot{" "}
+                        <span className="font-medium text-primary underline underline-offset-2">
+                          {shotRefText(o.test_case_number_raw, att.sequence)}
+                        </span>
                       </button>
                     )}
                   </li>
@@ -568,7 +699,7 @@ function ObservationItem({
             crNumber={crNumber}
             testCaseId={testCaseId}
             permissions={permissions}
-            canAttach={canAttach}
+            isTester={isTester}
             onChanged={onChanged}
           />
         </div>
@@ -577,12 +708,14 @@ function ObservationItem({
   );
 }
 
-function KindTag({ tone, children }: { tone: "green" | "amber"; children: ReactNode }) {
+function KindTag({ tone, children }: { tone: "green" | "amber" | "blue"; children: ReactNode }) {
   return (
     <span
       className={cn(
         "ml-1.5 rounded px-1 py-px text-[10px] font-medium",
-        tone === "green" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700",
+        tone === "green" && "bg-emerald-50 text-emerald-700",
+        tone === "amber" && "bg-amber-50 text-amber-700",
+        tone === "blue" && "bg-sky-50 text-sky-700",
       )}
     >
       {children}
@@ -595,14 +728,14 @@ function ReplyBox({
   crNumber,
   testCaseId,
   permissions,
-  canAttach,
+  isTester,
   onChanged,
 }: {
   observation: Observation;
   crNumber: string;
   testCaseId: string | null;
   permissions: ObservationPermissions;
-  canAttach: boolean;
+  isTester: boolean;
   onChanged: () => void;
 }) {
   const [text, setText] = useState("");
@@ -673,20 +806,22 @@ function ReplyBox({
         maxLength={REMARK_MAX}
         placeholder={
           isOpen
-            ? permissions.canClose
-              ? "Add a remark, or a closing remark…"
-              : "Add a remark…"
+            ? isTester
+              ? "Write a clarification… e.g. New SS added TC1FR20"
+              : permissions.canClose
+                ? "Add a remark, or a closing remark…"
+                : "Add a remark…"
             : "Reason for reopening…"
         }
-        aria-label="Remark"
+        aria-label={isTester ? "Clarification" : "Remark"}
       />
       <div className="flex flex-wrap items-center gap-1.5">
         {isOpen && permissions.canRemark && (
           <Button size="sm" disabled={!text.trim() || busy} onClick={() => reply.mutate()}>
-            <Send className="mr-1 size-3.5" /> Reply
+            <Send className="mr-1 size-3.5" /> {isTester ? "Add clarification" : "Add remark"}
           </Button>
         )}
-        {isOpen && permissions.canRemark && canAttach && testCaseId && (
+        {isOpen && permissions.canRemark && isTester && testCaseId && (
           <>
             <input
               ref={fileRef}
@@ -699,7 +834,7 @@ function ReplyBox({
               size="sm"
               variant="outline"
               onClick={() => fileRef.current?.click()}
-              title="Attach a new screenshot to this reply"
+              title="Attach a new screenshot to this clarification"
             >
               <Paperclip className="mr-1 size-3.5" />
               <span className="max-w-[8rem] truncate">{file ? file.name : "Attach"}</span>

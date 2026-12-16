@@ -212,7 +212,7 @@ const SCREENS: ScreenRow[] = [
   {
     name: "Test Results",
     route: "/test-result-screenshots",
-    description: "Screenshot evidence per test case, by CR, with a full-size viewer.",
+    description: "Screenshot evidence per test case, by CR. Clicking a screenshot opens it full size, with the observations window on the right.",
     flag: "Release 2 · testing",
     admin: { level: "full", note: "Sees every CR's screenshots and can upload for any CR." },
     pmo: { level: "view", note: "Every CR's screenshots, read-only." },
@@ -222,15 +222,15 @@ const SCREENS: ScreenRow[] = [
     businessUser: { level: "view", note: "Only CRs whose application is on their spoc_applications list — the CR picker, test cases and screenshots are all filtered server-side." },
   },
   {
-    name: "Testing View (observations)",
-    route: "/test-results/$crNumber",
-    description: "Per-CR test cases with screenshots and observation threads: raise, reply, close and reopen.",
+    name: "Observations (in the Test Results preview)",
+    route: "/test-result-screenshots",
+    description: "In the full-size screenshot preview: observation threads per screenshot — add, remark, clarify, close and reopen. The old /test-results/$crNumber address opens this preview.",
     flag: "Release 2 · testing",
     admin: { level: "view", note: "Reads every observation; cannot raise, reply or close." },
     pmo: { level: "view", note: "Reads every observation; cannot raise, reply or close." },
     itpm: { level: "scoped", note: "Can reply on observations of CRs where they're the ITPM. Cannot raise or close." },
     ba: { level: "scoped", note: "On CRs where they're the BA: raise, reply, close and reopen (close and reopen need a remark)." },
-    tester: { level: "scoped", note: "On CRs assigned to them: reply and attach new screenshots. Cannot raise or close. The CR stays in their bucket while any observation is open." },
+    tester: { level: "scoped", note: "On CRs assigned to them: add clarifications on open observations and attach new screenshots. Cannot raise or close. The CR stays in their bucket while any observation is open." },
     businessUser: { level: "scoped", note: "On CRs of their applications: raise, reply, close and reopen (close and reopen need a remark)." },
   },
   {
