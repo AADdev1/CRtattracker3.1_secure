@@ -28,6 +28,7 @@ import {
   assertCanSeeCrTestResults,
 } from "@/lib/gate.functions";
 import { canApproveTestCases } from "@/lib/roles";
+import { releaseTesterIfDone } from "@/lib/tester-release";
 import { assertFeatureEnabled } from "@/lib/release-config";
 import { assertFileSizeOk, assertPayloadSizeOk, assertRowCountOk } from "@/lib/upload-limits";
 import { text, optionalText, validated } from "@/lib/validation";
@@ -278,7 +279,8 @@ export const submitTestCases = createServerFn({ method: "POST" })
 // status clears it.
 //
 // Once every row for the CR has a final outcome (Tested or Defect Raised —
-// i.e. nothing left at the 'Pending' execution default), crs.tester is
+// i.e. nothing left at the 'Pending' execution default) and no test result
+// observation is still open (see tester-release.ts), crs.tester is
 // released back to null: the Tester's work on this CR is done, and it
 // reappears in CR Allocation's needs-a-tester pool (assignTester,
 // cr-allocation.functions.ts). A later defect-import reset
@@ -325,20 +327,7 @@ export const updateExecutionStatus = createServerFn({ method: "POST" })
       .eq("id", data.testCaseId);
     if (error) throw new Error(error.message);
 
-    const { data: remaining, error: remainingErr } = await supabaseAdmin
-      .from("test_cases")
-      .select("id")
-      .eq("cr_number", row.cr_number)
-      .eq("execution_status", "Pending")
-      .limit(1);
-    if (remainingErr) throw new Error(remainingErr.message);
-    if (!remaining || remaining.length === 0) {
-      const { error: releaseErr } = await supabaseAdmin
-        .from("crs")
-        .update({ tester: null } as never)
-        .eq("cr_number", row.cr_number);
-      if (releaseErr) throw new Error(releaseErr.message);
-    }
+    await releaseTesterIfDone(supabaseAdmin, row.cr_number);
 
     return { ok: true as const };
   });

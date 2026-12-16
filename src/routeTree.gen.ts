@@ -33,6 +33,7 @@ import { Route as WorklistRouteImport } from './routes/worklist'
 import { Route as ApiActiveCrsRouteImport } from './routes/api.active-crs'
 import { Route as CrsCrNumberRouteImport } from './routes/crs.$crNumber'
 import { Route as TestCaseReviewCrNumberRouteImport } from './routes/test-case-review.$crNumber'
+import { Route as TestResultsCrNumberRouteImport } from './routes/test-results.$crNumber'
 import { Route as ApiAuthTokenRouteImport } from './routes/api.auth.token'
 import { Route as ApiV1CrsRouteImport } from './routes/api.v1.crs'
 import { Route as ApiV1DeploymentsRouteImport } from './routes/api.v1.deployments'
@@ -164,6 +165,11 @@ const TestCaseReviewCrNumberRoute = TestCaseReviewCrNumberRouteImport.update({
   path: '/test-case-review/$crNumber',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestResultsCrNumberRoute = TestResultsCrNumberRouteImport.update({
+  id: '/test-results/$crNumber',
+  path: '/test-results/$crNumber',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthTokenRoute = ApiAuthTokenRouteImport.update({
   id: '/api/auth/token',
   path: '/api/auth/token',
@@ -240,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/test-results/$crNumber': typeof TestResultsCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
   '/api/v1/deployments': typeof ApiV1DeploymentsRoute
@@ -276,6 +283,7 @@ export interface FileRoutesByTo {
   '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/test-results/$crNumber': typeof TestResultsCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
   '/api/v1/deployments': typeof ApiV1DeploymentsRoute
@@ -313,6 +321,7 @@ export interface FileRoutesById {
   '/api/active-crs': typeof ApiActiveCrsRoute
   '/crs/$crNumber': typeof CrsCrNumberRoute
   '/test-case-review/$crNumber': typeof TestCaseReviewCrNumberRoute
+  '/test-results/$crNumber': typeof TestResultsCrNumberRoute
   '/api/auth/token': typeof ApiAuthTokenRoute
   '/api/v1/crs': typeof ApiV1CrsRoute
   '/api/v1/deployments': typeof ApiV1DeploymentsRoute
@@ -351,6 +360,7 @@ export interface FileRouteTypes {
     | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/test-results/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
     | '/api/v1/deployments'
@@ -387,6 +397,7 @@ export interface FileRouteTypes {
     | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/test-results/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
     | '/api/v1/deployments'
@@ -423,6 +434,7 @@ export interface FileRouteTypes {
     | '/api/active-crs'
     | '/crs/$crNumber'
     | '/test-case-review/$crNumber'
+    | '/test-results/$crNumber'
     | '/api/auth/token'
     | '/api/v1/crs'
     | '/api/v1/deployments'
@@ -459,6 +471,7 @@ export interface RootRouteChildren {
   WorklistRoute: typeof WorklistRoute
   ApiActiveCrsRoute: typeof ApiActiveCrsRoute
   TestCaseReviewCrNumberRoute: typeof TestCaseReviewCrNumberRoute
+  TestResultsCrNumberRoute: typeof TestResultsCrNumberRoute
   ApiAuthTokenRoute: typeof ApiAuthTokenRoute
   ApiV1CrsRoute: typeof ApiV1CrsRoute
   ApiV1DeploymentsRoute: typeof ApiV1DeploymentsRoute
@@ -641,6 +654,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TestCaseReviewCrNumberRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test-results/$crNumber': {
+      id: '/test-results/$crNumber'
+      path: '/test-results/$crNumber'
+      fullPath: '/test-results/$crNumber'
+      preLoaderRoute: typeof TestResultsCrNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/token': {
       id: '/api/auth/token'
       path: '/api/auth/token'
@@ -748,6 +768,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorklistRoute: WorklistRoute,
   ApiActiveCrsRoute: ApiActiveCrsRoute,
   TestCaseReviewCrNumberRoute: TestCaseReviewCrNumberRoute,
+  TestResultsCrNumberRoute: TestResultsCrNumberRoute,
   ApiAuthTokenRoute: ApiAuthTokenRoute,
   ApiV1CrsRoute: ApiV1CrsRoute,
   ApiV1DeploymentsRoute: ApiV1DeploymentsRoute,
