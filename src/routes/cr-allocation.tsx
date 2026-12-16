@@ -51,9 +51,9 @@ interface TesterAllocationCr {
 function CrAllocationPage() {
   const navigate = useNavigate();
   const { isAdmin, role, isLoading: userLoading } = useAppUser();
-  // CR Allocation is a BA/ITPM/PMO feature — Testers belong to the separate
-  // Test Case Management module and have no allocation role here.
-  const allocationRole = role === "Tester" ? null : role;
+  // CR Allocation is a BA/ITPM/PMO feature. Testers and Business Users
+  // have no allocation role here.
+  const allocationRole = role === "BA" || role === "ITPM" || role === "PMO" ? role : null;
   const canAccess = isAdmin || allocationRole != null;
 
   useEffect(() => {
