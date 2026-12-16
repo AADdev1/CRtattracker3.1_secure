@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -14,7 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { MultiSelectFilter } from "@/components/multi-select-filter";
-import { ImageIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { ImageIcon, ChevronLeft, ChevronRight, MessagesSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
 import { getTestCases } from "@/lib/test-cases.functions";
@@ -143,6 +144,15 @@ function TestResultScreenshotsPage() {
       <PageHeader
         title="Test Results"
         description="Browse uploaded test result screenshots by CR and Test Case."
+        actions={
+          crNumber ? (
+            <Button size="sm" asChild>
+              <Link to="/test-results/$crNumber" params={{ crNumber }}>
+                <MessagesSquare className="size-4 mr-1" /> Observations and remarks
+              </Link>
+            </Button>
+          ) : undefined
+        }
       />
       <PageBody>
         <Card>

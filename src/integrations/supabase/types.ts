@@ -843,6 +843,110 @@ export type Database = {
         }
         Relationships: []
       }
+      test_result_observation_remarks: {
+        Row: {
+          created_at: string
+          created_by: string
+          created_by_role: string
+          id: string
+          kind: string
+          observation_id: string
+          remark_text: string
+          screenshot_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          created_by_role: string
+          id?: string
+          kind?: string
+          observation_id: string
+          remark_text: string
+          screenshot_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          created_by_role?: string
+          id?: string
+          kind?: string
+          observation_id?: string
+          remark_text?: string
+          screenshot_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "test_result_observation_remarks_observation_id_fkey"
+            columns: ["observation_id"]
+            isOneToOne: false
+            referencedRelation: "test_result_observations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "test_result_observation_remarks_screenshot_id_fkey"
+            columns: ["screenshot_id"]
+            isOneToOne: false
+            referencedRelation: "test_result_screenshots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      test_result_observations: {
+        Row: {
+          closed_at: string | null
+          closed_by: string | null
+          cr_number: string
+          created_at: string
+          id: string
+          raised_by: string
+          raised_by_role: string
+          screenshot_id: string | null
+          status: string
+          subject: string
+          test_case_number_normalized: string
+          test_case_number_raw: string
+          updated_at: string
+        }
+        Insert: {
+          closed_at?: string | null
+          closed_by?: string | null
+          cr_number: string
+          created_at?: string
+          id?: string
+          raised_by: string
+          raised_by_role: string
+          screenshot_id?: string | null
+          status?: string
+          subject: string
+          test_case_number_normalized: string
+          test_case_number_raw: string
+          updated_at?: string
+        }
+        Update: {
+          closed_at?: string | null
+          closed_by?: string | null
+          cr_number?: string
+          created_at?: string
+          id?: string
+          raised_by?: string
+          raised_by_role?: string
+          screenshot_id?: string | null
+          status?: string
+          subject?: string
+          test_case_number_normalized?: string
+          test_case_number_raw?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "test_result_observations_screenshot_id_fkey"
+            columns: ["screenshot_id"]
+            isOneToOne: false
+            referencedRelation: "test_result_screenshots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       test_result_screenshots: {
         Row: {
           created_at: string

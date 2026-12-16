@@ -222,6 +222,18 @@ const SCREENS: ScreenRow[] = [
     businessUser: { level: "view", note: "Only CRs whose application is on their spoc_applications list — the CR picker, test cases and screenshots are all filtered server-side." },
   },
   {
+    name: "Testing View (observations)",
+    route: "/test-results/$crNumber",
+    description: "Per-CR test cases with screenshots and observation threads: raise, reply, close and reopen.",
+    flag: "Release 2 · testing",
+    admin: { level: "view", note: "Reads every observation; cannot raise, reply or close." },
+    pmo: { level: "view", note: "Reads every observation; cannot raise, reply or close." },
+    itpm: { level: "scoped", note: "Can reply on observations of CRs where they're the ITPM. Cannot raise or close." },
+    ba: { level: "scoped", note: "On CRs where they're the BA: raise, reply, close and reopen (close and reopen need a remark)." },
+    tester: { level: "scoped", note: "On CRs assigned to them: reply and attach new screenshots. Cannot raise or close. The CR stays in their bucket while any observation is open." },
+    businessUser: { level: "scoped", note: "On CRs of their applications: raise, reply, close and reopen (close and reopen need a remark)." },
+  },
+  {
     name: "Scrum",
     route: "/scrum",
     description: "Daily scrum board: CRs by phase, points to discuss, notes, carry-forward and AI actionables.",

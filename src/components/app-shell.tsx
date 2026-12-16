@@ -150,7 +150,7 @@ const nav = [
 ] as const;
 
 // The only screens a Business User can open.
-const BUSINESS_USER_PATHS: readonly string[] = ["/test-result-screenshots"];
+const BUSINESS_USER_PATHS: readonly string[] = ["/test-result-screenshots", "/test-results/"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
