@@ -11,7 +11,7 @@
 //  - "TC1FR20" (TC1, screenshot 20) or "TC1(20)" written anywhere in the
 //    text becomes a link to that screenshot.
 import { useMutation } from "@tanstack/react-query";
-import { forwardRef, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Camera,
   ChevronDown,
@@ -86,6 +86,8 @@ export interface ObservationPanelProps {
   open: boolean;
   status: ObservationsStatus;
   onRetry: () => void;
+  /** Start with this observation opened and scrolled into view. */
+  focusId?: string | null;
   pinned: boolean;
   onTogglePin: () => void;
   onClose: () => void;
@@ -133,7 +135,23 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
       order,
       tcLabelByNorm,
     } = props;
-    const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+    const [expanded, setExpanded] = useState<Set<string>>(
+      () => new Set(props.focusId ? [props.focusId] : []),
+    );
+    // Bring the focused observation into view by scrolling the list only
+    // (never the page or the screenshot behind it).
+    const listRef = useRef<HTMLDivElement>(null);
+    const ready = props.status.state === "ready";
+    const focusId = props.focusId;
+    useEffect(() => {
+      const listEl = listRef.current;
+      if (!focusId || !listEl || !ready) return;
+      const el = listEl.querySelector<HTMLElement>(
+        `[data-observation-id="${CSS.escape(focusId)}"]`,
+      );
+      if (el)
+        listEl.scrollTop += el.getBoundingClientRect().top - listEl.getBoundingClientRect().top - 8;
+    }, [focusId, ready]);
     const toggle = (id: string) =>
       setExpanded((prev) => {
         const next = new Set(prev);
@@ -264,6 +282,7 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
             </div>
 
             <div
+              ref={listRef}
               className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3"
               data-testid="observation-list"
             >

@@ -79,6 +79,8 @@ export interface ScreenshotPreviewProps {
   allGroups: PreviewGroup[] | undefined;
   testCases: PreviewTestCase[];
   shotId: string;
+  /** Open with the observations window showing this observation. */
+  focusObservationId?: string | null;
   onShotChange: (shotId: string) => void;
   onClose: () => void;
   /** The screenshot opens straight away; observations may still be loading. */
@@ -129,6 +131,7 @@ function PreviewInner({
   allGroups,
   testCases: tcDetails,
   shotId,
+  focusObservationId = null,
   onShotChange,
   onClose,
   observationsStatus,
@@ -224,8 +227,10 @@ function PreviewInner({
   const [fit, setFit] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [pinned, setPinned] = useState(false);
+  // Opened from a test case's observation list: start with the window open
+  // (pinned, so it stays while the person looks at the screenshot).
+  const [panelOpen, setPanelOpen] = useState(!!focusObservationId);
+  const [pinned, setPinned] = useState(!!focusObservationId);
   const [composing, setComposing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [fullscreen, setFullscreen] = useState(false);
@@ -706,6 +711,7 @@ function PreviewInner({
             open={panelOpen}
             status={observationsStatus}
             onRetry={onRetryObservations}
+            focusId={focusObservationId}
             pinned={pinned}
             onTogglePin={() => setPinned((v) => !v)}
             onClose={closePanel}

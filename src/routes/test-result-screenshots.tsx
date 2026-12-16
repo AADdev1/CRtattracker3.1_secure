@@ -4,7 +4,7 @@
 // observations in the window on the right.
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +29,7 @@ import {
 } from "@/lib/test-result-screenshots.functions";
 import { listObservationsForCr } from "@/lib/observations.functions";
 import { ScreenshotPreview } from "@/components/test-review/screenshot-preview";
+import { TcObservationsPopover } from "@/components/test-review/tc-observations-popover";
 import type { ObservationsStatus } from "@/components/test-review/observation-panel";
 
 export const Route = createFileRoute("/test-result-screenshots")({
@@ -125,13 +126,18 @@ function TestResultScreenshotsPage() {
         m.set(o.screenshot_id, (m.get(o.screenshot_id) ?? 0) + 1);
     return m;
   }, [observations]);
-  const openByTc = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const o of observations)
-      if (o.status === "Open")
-        m.set(o.test_case_number_normalized, (m.get(o.test_case_number_normalized) ?? 0) + 1);
+  const observationsByTc = useMemo(() => {
+    const m = new Map<string, typeof observations>();
+    for (const o of observations) {
+      const list = m.get(o.test_case_number_normalized) ?? [];
+      list.push(o);
+      m.set(o.test_case_number_normalized, list);
+    }
     return m;
   }, [observations]);
+  // Set when the preview is opened from a test case's observation list, so
+  // it opens with that observation showing.
+  const [focusObservationId, setFocusObservationId] = useState<string | null>(null);
 
   const openPreview = useCallback(
     (shot: string | undefined) =>
@@ -253,72 +259,87 @@ function TestResultScreenshotsPage() {
           </Card>
         )}
 
-        {groups.map((g) => (
-          <Card key={g.testCaseId ?? g.testCaseNumber}>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">
-                TC{g.testCaseNumber}
-                {g.testCaseName ? ` — ${g.testCaseName}` : ""}
-              </CardTitle>
-              <div className="flex items-center gap-2">
-                {(openByTc.get(normalizeDigits(g.testCaseNumber)) ?? 0) > 0 && (
-                  <Badge variant="destructive" data-testid="tc-open-observations">
-                    {openByTc.get(normalizeDigits(g.testCaseNumber))} open observation
-                    {openByTc.get(normalizeDigits(g.testCaseNumber)) === 1 ? "" : "s"}
-                  </Badge>
-                )}
-                {g.testCaseName === null && (
-                  <Badge variant="destructive">Test case no longer exists</Badge>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-3">
-              {g.screenshots.map((s) => {
-                const open = openByShot.get(s.id) ?? 0;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-testid="result-thumb"
-                    className="group relative size-28 overflow-hidden rounded-md border bg-muted transition hover:ring-2 hover:ring-primary/60"
-                    onClick={() => openPreview(s.id)}
-                    disabled={!s.url}
-                    title={`TC${g.testCaseNumber} · Screenshot (${s.sequence})${open ? ` · ${open} open observation${open === 1 ? "" : "s"}` : ""} — click to view full size`}
-                  >
-                    {s.url ? (
-                      <img
-                        src={s.url}
-                        alt={`TC${g.testCaseNumber} result ${s.sequence}`}
-                        loading="lazy"
-                        className="h-full w-full object-contain"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <ImageIcon className="size-6 text-muted-foreground" />
-                      </div>
-                    )}
-                    {s.url && (
-                      <span className="absolute inset-0 hidden items-center justify-center bg-black/35 text-white group-hover:flex">
-                        <Maximize2 className="size-5" />
+        {groups.map((g) => {
+          const tcObservations = observationsByTc.get(normalizeDigits(g.testCaseNumber)) ?? [];
+          return (
+            <Card key={g.testCaseId ?? g.testCaseNumber}>
+              <CardHeader className="flex-row items-center justify-between space-y-0">
+                <CardTitle className="text-base">
+                  TC{g.testCaseNumber}
+                  {g.testCaseName ? ` — ${g.testCaseName}` : ""}
+                </CardTitle>
+                <div className="flex items-center gap-2">
+                  <TcObservationsPopover
+                    tcLabel={`TC${g.testCaseNumber}`}
+                    tcName={g.testCaseName}
+                    observations={tcObservations}
+                    sequenceByShotId={new Map(g.screenshots.map((s) => [s.id, s.sequence]))}
+                    onOpen={(o) => {
+                      // Its own screenshot, or (raised on the test case, or
+                      // its screenshot was removed) the test case's first one.
+                      const own = g.screenshots.find((s) => s.id === o.screenshot_id);
+                      const target = own ?? g.screenshots[0];
+                      if (!target) return;
+                      setFocusObservationId(o.id);
+                      openPreview(target.id);
+                    }}
+                  />
+                  {g.testCaseName === null && (
+                    <Badge variant="destructive">Test case no longer exists</Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-3">
+                {g.screenshots.map((s) => {
+                  const open = openByShot.get(s.id) ?? 0;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      data-testid="result-thumb"
+                      className="group relative size-28 overflow-hidden rounded-md border bg-muted transition hover:ring-2 hover:ring-primary/60"
+                      onClick={() => {
+                        setFocusObservationId(null);
+                        openPreview(s.id);
+                      }}
+                      disabled={!s.url}
+                      title={`TC${g.testCaseNumber} · Screenshot (${s.sequence})${open ? ` · ${open} open observation${open === 1 ? "" : "s"}` : ""} — click to view full size`}
+                    >
+                      {s.url ? (
+                        <img
+                          src={s.url}
+                          alt={`TC${g.testCaseNumber} result ${s.sequence}`}
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <ImageIcon className="size-6 text-muted-foreground" />
+                        </div>
+                      )}
+                      {s.url && (
+                        <span className="absolute inset-0 hidden items-center justify-center bg-black/35 text-white group-hover:flex">
+                          <Maximize2 className="size-5" />
+                        </span>
+                      )}
+                      <span className="absolute bottom-0 right-0 rounded-tl bg-black/60 px-1.5 py-0.5 text-xs text-white">
+                        {s.sequence}
                       </span>
-                    )}
-                    <span className="absolute bottom-0 right-0 rounded-tl bg-black/60 px-1.5 py-0.5 text-xs text-white">
-                      {s.sequence}
-                    </span>
-                    {open > 0 && (
-                      <span
-                        data-testid="thumb-open-count"
-                        className="absolute right-1 top-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-[11px] font-semibold text-white shadow"
-                      >
-                        {open}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </CardContent>
-          </Card>
-        ))}
+                      {open > 0 && (
+                        <span
+                          data-testid="thumb-open-count"
+                          className="absolute right-1 top-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-[11px] font-semibold text-white shadow"
+                        >
+                          {open}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          );
+        })}
       </PageBody>
 
       {previewReady && (
@@ -330,7 +351,11 @@ function TestResultScreenshotsPage() {
           testCases={testCasesQuery.data ?? []}
           shotId={previewShotId!}
           onShotChange={(id) => openPreview(id)}
-          onClose={() => openPreview(undefined)}
+          onClose={() => {
+            setFocusObservationId(null);
+            openPreview(undefined);
+          }}
+          focusObservationId={focusObservationId}
           observations={observations}
           observationsStatus={observationsStatus}
           onRetryObservations={() => void observationsQuery.refetch()}
