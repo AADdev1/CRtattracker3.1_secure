@@ -42,7 +42,11 @@ import {
   type Slide,
   type StatusFilter,
 } from "@/lib/test-review";
-import { ObservationPanel, type ResolveShotRef } from "@/components/test-review/observation-panel";
+import {
+  ObservationPanel,
+  type ObservationsStatus,
+  type ResolveShotRef,
+} from "@/components/test-review/observation-panel";
 
 /** One test case's screenshots, as getScreenshotsForCr returns them. */
 export interface PreviewGroup {
@@ -75,6 +79,9 @@ export interface ScreenshotPreviewProps {
   shotId: string;
   onShotChange: (shotId: string) => void;
   onClose: () => void;
+  /** The screenshot opens straight away; observations may still be loading. */
+  observationsStatus: ObservationsStatus;
+  onRetryObservations: () => void;
   observations: Observation[];
   permissions: ObservationPermissions;
   isTester: boolean;
@@ -122,6 +129,8 @@ function PreviewInner({
   shotId,
   onShotChange,
   onClose,
+  observationsStatus,
+  onRetryObservations,
   observations,
   permissions,
   isTester,
@@ -688,6 +697,8 @@ function PreviewInner({
           <ObservationPanel
             ref={composerRef}
             open={panelOpen}
+            status={observationsStatus}
+            onRetry={onRetryObservations}
             pinned={pinned}
             onTogglePin={() => setPinned((v) => !v)}
             onClose={closePanel}

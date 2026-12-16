@@ -78,8 +78,14 @@ export interface ShotLink {
 }
 export type ResolveShotRef = (tc: number, seq: number) => ShotLink | null;
 
+/** Whether the CR's observations have loaded. */
+export type ObservationsStatus =
+  { state: "loading" } | { state: "error"; message: string } | { state: "ready" };
+
 export interface ObservationPanelProps {
   open: boolean;
+  status: ObservationsStatus;
+  onRetry: () => void;
   pinned: boolean;
   onTogglePin: () => void;
   onClose: () => void;
@@ -187,102 +193,126 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
           </Button>
         </div>
 
-        <NewObservation
-          ref={composerRef}
-          crNumber={props.crNumber}
-          slide={slide}
-          canRaise={permissions.canRaise}
-          canRemark={permissions.canRemark}
-          isTester={props.isTester}
-          composing={props.composing}
-          onComposing={props.onComposing}
-          draft={props.draft}
-          onDraft={props.onDraft}
-          onRaised={(id) => {
-            setExpanded((prev) => new Set(prev).add(id));
-            props.onComposing(false);
-            props.onChanged();
-          }}
-        />
-
-        <div className="space-y-2 border-b px-4 py-2.5">
-          <Segmented
-            value={scope}
-            onChange={props.onScope}
-            options={[
-              {
-                value: "shot",
-                label: slide?.shot ? "This screenshot" : "Test case only",
-                count: counts.shot,
-              },
-              { value: "tc", label: "This test case", count: counts.tc },
-              { value: "all", label: "All", count: counts.all },
-            ]}
-          />
-          <div className="flex gap-1">
-            {STATUS_FILTERS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => props.onFilter(f)}
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                  filter === f
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                {STATUS_FILTER_LABEL[f]}
-              </button>
-            ))}
+        {props.status.state !== "ready" ? (
+          <div
+            className="flex-1 px-5 py-10 text-center text-sm text-muted-foreground"
+            data-testid="observations-status"
+          >
+            {props.status.state === "loading" ? (
+              "Loading observations…"
+            ) : (
+              <>
+                <div className="font-medium text-foreground">Observations couldn't be loaded.</div>
+                <div className="mt-1 break-words text-xs">{props.status.message}</div>
+                <Button size="sm" variant="outline" className="mt-4" onClick={props.onRetry}>
+                  <RotateCcw className="mr-1 size-3.5" /> Try again
+                </Button>
+              </>
+            )}
           </div>
-        </div>
+        ) : (
+          <>
+            <NewObservation
+              ref={composerRef}
+              crNumber={props.crNumber}
+              slide={slide}
+              canRaise={permissions.canRaise}
+              canRemark={permissions.canRemark}
+              isTester={props.isTester}
+              composing={props.composing}
+              onComposing={props.onComposing}
+              draft={props.draft}
+              onDraft={props.onDraft}
+              onRaised={(id) => {
+                setExpanded((prev) => new Set(prev).add(id));
+                props.onComposing(false);
+                props.onChanged();
+              }}
+            />
 
-        <div
-          className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3"
-          data-testid="observation-list"
-        >
-          {list.length === 0 && (
-            <div className="px-2 py-10 text-center text-sm text-muted-foreground">
-              {scope === "shot"
-                ? slide?.shot
-                  ? "No observations on this screenshot."
-                  : "No observations on this test case itself."
-                : scope === "tc"
-                  ? "No observations on this test case."
-                  : "No observations on this CR."}
-              {filter !== "all" && " (filter: " + STATUS_FILTER_LABEL[filter] + ")"}
-            </div>
-          )}
-          {list.map((o) => {
-            const here =
-              !!slide &&
-              o.test_case_number_normalized === slide.tc.norm &&
-              (slide.shot ? o.screenshot_id === slide.shot.id : o.screenshot_id === null);
-            return (
-              <ObservationItem
-                key={o.id}
-                observation={o}
-                here={here}
-                showTestCase={scope === "all" || o.test_case_number_normalized !== slide?.tc.norm}
-                tcLabel={
-                  tcLabelByNorm.get(o.test_case_number_normalized) ?? `TC${o.test_case_number_raw}`
-                }
-                testCaseId={props.tcIdByNorm.get(o.test_case_number_normalized) ?? null}
-                crNumber={props.crNumber}
-                shotsById={props.shotsById}
-                permissions={permissions}
-                isTester={props.isTester}
-                expanded={expanded.has(o.id)}
-                onToggle={() => toggle(o.id)}
-                onJump={() => props.onJumpToObservation(o)}
-                onJumpToShot={props.onJumpToShot}
-                resolveShotRef={props.resolveShotRef}
-                onChanged={props.onChanged}
+            <div className="space-y-2 border-b px-4 py-2.5">
+              <Segmented
+                value={scope}
+                onChange={props.onScope}
+                options={[
+                  {
+                    value: "shot",
+                    label: slide?.shot ? "This screenshot" : "Test case only",
+                    count: counts.shot,
+                  },
+                  { value: "tc", label: "This test case", count: counts.tc },
+                  { value: "all", label: "All", count: counts.all },
+                ]}
               />
-            );
-          })}
-        </div>
+              <div className="flex gap-1">
+                {STATUS_FILTERS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => props.onFilter(f)}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                      filter === f
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    {STATUS_FILTER_LABEL[f]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3"
+              data-testid="observation-list"
+            >
+              {list.length === 0 && (
+                <div className="px-2 py-10 text-center text-sm text-muted-foreground">
+                  {scope === "shot"
+                    ? slide?.shot
+                      ? "No observations on this screenshot."
+                      : "No observations on this test case itself."
+                    : scope === "tc"
+                      ? "No observations on this test case."
+                      : "No observations on this CR."}
+                  {filter !== "all" && " (filter: " + STATUS_FILTER_LABEL[filter] + ")"}
+                </div>
+              )}
+              {list.map((o) => {
+                const here =
+                  !!slide &&
+                  o.test_case_number_normalized === slide.tc.norm &&
+                  (slide.shot ? o.screenshot_id === slide.shot.id : o.screenshot_id === null);
+                return (
+                  <ObservationItem
+                    key={o.id}
+                    observation={o}
+                    here={here}
+                    showTestCase={
+                      scope === "all" || o.test_case_number_normalized !== slide?.tc.norm
+                    }
+                    tcLabel={
+                      tcLabelByNorm.get(o.test_case_number_normalized) ??
+                      `TC${o.test_case_number_raw}`
+                    }
+                    testCaseId={props.tcIdByNorm.get(o.test_case_number_normalized) ?? null}
+                    crNumber={props.crNumber}
+                    shotsById={props.shotsById}
+                    permissions={permissions}
+                    isTester={props.isTester}
+                    expanded={expanded.has(o.id)}
+                    onToggle={() => toggle(o.id)}
+                    onJump={() => props.onJumpToObservation(o)}
+                    onJumpToShot={props.onJumpToShot}
+                    resolveShotRef={props.resolveShotRef}
+                    onChanged={props.onChanged}
+                  />
+                );
+              })}
+            </div>
+          </>
+        )}
       </aside>
     );
   },

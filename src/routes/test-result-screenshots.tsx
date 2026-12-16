@@ -29,6 +29,7 @@ import {
 } from "@/lib/test-result-screenshots.functions";
 import { listObservationsForCr } from "@/lib/observations.functions";
 import { ScreenshotPreview } from "@/components/test-review/screenshot-preview";
+import type { ObservationsStatus } from "@/components/test-review/observation-panel";
 
 export const Route = createFileRoute("/test-result-screenshots")({
   head: () => ({ meta: [{ title: "Test Results · Kpisavvy" }] }),
@@ -42,6 +43,11 @@ export const Route = createFileRoute("/test-result-screenshots")({
 });
 
 const ALL_SENTINEL = "__all__";
+const NO_PERMISSIONS = { canRaise: false, canRemark: false, canClose: false };
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
 
 function TestResultScreenshotsPage() {
   const search = Route.useSearch();
@@ -104,6 +110,9 @@ function TestResultScreenshotsPage() {
     queryKey: ["observations", crNumber],
     queryFn: () => listObservationsForCr({ data: { crNumber: crNumber! } }),
     enabled: !blocked && !!crNumber && hasTcSelection,
+    // A failure here must not hold up the screenshots: the preview opens
+    // anyway and the observations window says what went wrong.
+    retry: 1,
   });
   const observations = useMemo(
     () => observationsQuery.data?.observations ?? [],
@@ -142,8 +151,13 @@ function TestResultScreenshotsPage() {
 
   const crs = crsQuery.data ?? [];
   const crTitle = crs.find((c) => c.cr_number === crNumber)?.title ?? null;
-  const previewReady =
-    !!crNumber && !!previewShotId && !!screenshotsQuery.data && !!observationsQuery.data;
+  // Opens as soon as the screenshots are there — never waits on observations.
+  const previewReady = !!crNumber && !!previewShotId && !!screenshotsQuery.data;
+  const observationsStatus: ObservationsStatus = observationsQuery.data
+    ? { state: "ready" }
+    : observationsQuery.isError
+      ? { state: "error", message: errorMessage(observationsQuery.error) }
+      : { state: "loading" };
   const testCaseOptions = (testCasesQuery.data ?? [])
     .slice()
     .sort((a, b) => naturalCompareTestCaseNumber(a.test_case_number, b.test_case_number))
@@ -318,7 +332,9 @@ function TestResultScreenshotsPage() {
           onShotChange={(id) => openPreview(id)}
           onClose={() => openPreview(undefined)}
           observations={observations}
-          permissions={observationsQuery.data!.permissions}
+          observationsStatus={observationsStatus}
+          onRetryObservations={() => void observationsQuery.refetch()}
+          permissions={observationsQuery.data?.permissions ?? NO_PERMISSIONS}
           isTester={role === "Tester"}
           userName={userName}
           onChanged={invalidate}
