@@ -441,7 +441,6 @@ export const listCrsForTestResults = createServerFn({ method: "GET" }).handler(a
     .filter((c) => canSeeApplication(session, c.application))
     .map((c) => ({ cr_number: c.cr_number, title: c.title }));
 });
-}
 
 // --- Client-side helpers (build FormData, run compression, call the
 // server function) — same client-parse/server-write split as
