@@ -104,7 +104,7 @@ const SCREENS: ScreenRow[] = [
     pmo: { level: "full", note: "Same ITPM/BA assignment as Admin. Tester assignment is SPOC-gated like ITPM below, not unscoped." },
     itpm: { level: "scoped", note: "Self-claim only for the ITPM field, and SPOC-gated: sees and can claim the ITPM field only on CRs missing an ITPM whose application is in their own spoc_applications — being unassigned alone isn't enough. Can't touch BA or reassign others. Can also assign a Tester (not self-claim — picking someone else) to any CR needing one, same SPOC gate, to a Tester whose own spoc_applications also covers that application." },
     ba: { level: "scoped", note: "Self-claim only, and SPOC-gated: sees and can claim the BA field only on CRs missing a BA whose application is in their own spoc_applications — being unassigned alone isn't enough. Can't touch ITPM or reassign others. No role in Tester assignment." },
-    tester: { level: "none", note: "Explicitly excluded — Testers are assigned here, they don't assign." },
+    tester: { level: "scoped", note: "Claim only: sees CRs that need a Tester and whose application is in their own spoc_applications, and can claim one into their own bucket. Can't assign other Testers or touch BA/ITPM." },
   },
   {
     name: "Data Import",
@@ -155,15 +155,15 @@ const SCREENS: ScreenRow[] = [
     tester: { level: "none", note: "Admin-only end to end — route and server both reject non-Admin." },
   },
   {
-    name: "Test Case Upload",
+    name: "My Testing Bucket",
     route: "/test-case-upload",
-    description: "A Tester's bucket: upload a test case Excel and submit for approval, only for CRs assigned to them from CR Allocation.",
+    description: "A Tester's bucket: every CR assigned to them or claimed by them, with test case status, screenshot count and open observations. Upload test cases, submit for approval, upload results and open the testing view from here.",
     flag: "Release 2 · testing",
     admin: { level: "full", note: "Sees every CR regardless of tester assignment, and can upload/submit for any of them — the one unscoped exception, for oversight." },
     pmo: { level: "none" },
     itpm: { level: "none" },
     ba: { level: "none" },
-    tester: { level: "scoped", note: "Sees, and can upload/submit for, only CRs where crs.tester is them — assigned via CR Allocation. A CR is released back to the unassigned pool once every test case has a final execution outcome." },
+    tester: { level: "scoped", note: "Sees, and can upload/submit for, only CRs where crs.tester is them — assigned or claimed via CR Allocation. A CR is released back to the unassigned pool once every test case has a final execution outcome and no observation is open." },
   },
   {
     name: "Test Case Approval",
@@ -218,7 +218,7 @@ const SCREENS: ScreenRow[] = [
     pmo: { level: "view", note: "Every CR's screenshots, read-only." },
     itpm: { level: "view", note: "Every CR's screenshots, read-only." },
     ba: { level: "view", note: "Every CR's screenshots, read-only." },
-    tester: { level: "scoped", note: "Uploads screenshots for approved test cases (from Test Case Upload or Review) and views every CR's screenshots." },
+    tester: { level: "scoped", note: "Uploads screenshots for approved test cases only on CRs in their own bucket, and views every CR's screenshots." },
     businessUser: { level: "view", note: "Only CRs whose application is on their spoc_applications list — the CR picker, test cases and screenshots are all filtered server-side." },
   },
   {

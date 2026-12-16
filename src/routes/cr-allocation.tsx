@@ -20,6 +20,7 @@ import {
   listCrsNeedingTester,
   listTestersForAssignment,
   assignTester,
+  claimCrForTesting,
 } from "@/lib/cr-allocation.functions";
 
 export const Route = createFileRoute("/cr-allocation")({
@@ -51,10 +52,11 @@ interface TesterAllocationCr {
 function CrAllocationPage() {
   const navigate = useNavigate();
   const { isAdmin, role, isLoading: userLoading } = useAppUser();
-  // CR Allocation is a BA/ITPM/PMO feature. Testers and Business Users
-  // have no allocation role here.
+  // BA/ITPM/PMO allocate owners. A Tester only gets the claim-for-testing
+  // view below. Business Users have no allocation rights.
   const allocationRole = role === "BA" || role === "ITPM" || role === "PMO" ? role : null;
-  const canAccess = isAdmin || allocationRole != null;
+  const isTesterOnly = !isAdmin && role === "Tester";
+  const canAccess = isAdmin || allocationRole != null || isTesterOnly;
 
   useEffect(() => {
     if (!userLoading && !canAccess) navigate({ to: "/" });
@@ -62,8 +64,88 @@ function CrAllocationPage() {
 
   if (userLoading || !canAccess) return null;
 
+  if (isTesterOnly) return <TesterClaimView />;
+
   return (
     <CrAllocationView isFullView={isAdmin || allocationRole === "PMO"} role={allocationRole} />
+  );
+}
+
+// Tester self-claim: unassigned CRs of the tester's own applications, with
+// a Claim CR button that moves the CR into their bucket — same idea as the
+// BA/ITPM Claim CR above.
+function TesterClaimView() {
+  const qc = useQueryClient();
+  const crs = useQuery({
+    queryKey: ["cr-allocation-needs-tester"],
+    queryFn: async () => (await listCrsNeedingTester()) as unknown as TesterAllocationCr[],
+  });
+  const claim = useMutation({
+    mutationFn: (crNumber: string) => claimCrForTesting({ data: { crNumber } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["cr-allocation-needs-tester"] });
+      toast.success("Claimed. The CR is now in your testing bucket.");
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)),
+  });
+  const rows = crs.data ?? [];
+  return (
+    <AppShell>
+      <PageHeader
+        title="CR Allocation"
+        description="CRs of your applications with no tester yet. Claim one to move it into your testing bucket."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/test-case-upload">My testing bucket</Link>
+          </Button>
+        }
+      />
+      <PageBody>
+        <Card>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>CR Number</TableHead>
+                  <TableHead>Title</TableHead>
+                  <TableHead>Application</TableHead>
+                  <TableHead>Severity</TableHead>
+                  <TableHead>Current Status</TableHead>
+                  <TableHead className="w-32 text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((c) => (
+                  <TableRow key={c.cr_number}>
+                    <TableCell className="font-medium">{c.cr_number}</TableCell>
+                    <TableCell className="max-w-sm truncate">{c.title}</TableCell>
+                    <TableCell>{c.application}</TableCell>
+                    <TableCell>{c.severity}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{c.workflow_status}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        size="sm"
+                        disabled={claim.isPending}
+                        onClick={() => claim.mutate(c.cr_number)}
+                      >
+                        Claim CR
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {rows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                      {crs.isLoading ? "Loading…" : "No unclaimed CRs for your applications right now."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </PageBody>
+    </AppShell>
   );
 }
 

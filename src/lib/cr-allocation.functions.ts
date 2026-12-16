@@ -159,7 +159,11 @@ export const claimCr = createServerFn({ method: "POST" })
 // Admin sees every one, unscoped.
 export const listCrsNeedingTester = createServerFn({ method: "GET" }).handler(async () => {
   const { isAdmin, role, spocApplications } = await requireSessionUser();
-  if (!isAdmin && role !== "PMO" && role !== "ITPM") throw new Error("Forbidden");
+  // Testers see the same pool, limited to their own applications, so they
+  // can claim a CR for testing themselves (claimCrForTesting below).
+  if (!isAdmin && role !== "PMO" && role !== "ITPM" && role !== "Tester") {
+    throw new Error("Forbidden");
+  }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   const { data, error } = await supabaseAdmin
@@ -224,5 +228,43 @@ export const assignTester = createServerFn({ method: "POST" })
       .update({ tester: data.testerUserName } as never)
       .eq("cr_number", data.crNumber);
     if (error) throw new Error(error.message);
+    return { ok: true as const };
+  });
+
+// Tester self-service, like claimCr for BA/ITPM: put an unassigned CR into
+// your own bucket. Only for a CR whose application is on your own
+// spoc_applications list, and only if no tester is set (atomic
+// conditional update, so two testers claiming at once can't both win).
+export const claimCrForTesting = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ crNumber: text })))
+  .handler(async ({ data }) => {
+    const { userName, role, spocApplications } = await requireSessionUser();
+    if (role !== "Tester") throw new Error("Forbidden: only Testers can claim a CR for testing");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: cr, error: fetchErr } = await supabaseAdmin
+      .from("crs")
+      .select("application, is_dropped")
+      .eq("cr_number", data.crNumber)
+      .maybeSingle();
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!cr) throw new Error("CR not found");
+    if (cr.is_dropped) throw new Error("This CR is dropped");
+    if (!cr.application || !spocApplications.includes(cr.application)) {
+      throw new Error(
+        `Forbidden: ${cr.application ?? "this CR's application"} is not one of your applications`,
+      );
+    }
+
+    const { data: claimed, error } = await supabaseAdmin
+      .from("crs")
+      .update({ tester: userName } as never)
+      .eq("cr_number", data.crNumber)
+      .is("tester", null)
+      .select("cr_number");
+    if (error) throw new Error(error.message);
+    if (!claimed || claimed.length === 0) {
+      throw new Error("Another tester already has this CR.");
+    }
     return { ok: true as const };
   });

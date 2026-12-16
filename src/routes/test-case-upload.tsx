@@ -150,11 +150,11 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
   return (
     <AppShell>
       <PageHeader
-        title="Test Case Upload"
+        title={isAdmin ? "Test Case Upload" : "My Testing Bucket"}
         description={
           (isAdmin
             ? "Upload test cases (Excel) for any CR."
-            : "Your bucket — CRs an ITPM or PMO has assigned to you from CR Allocation.") +
+            : "Your bucket — CRs assigned to you, or that you claimed, from CR Allocation. A CR stays here until every test case has a result and every observation is closed.") +
           " Every upload replaces the CR's current set outright — there's no version history. Once you're happy with what's uploaded, submit it for approval."
         }
       />
@@ -186,6 +186,8 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                   <TableHead>Current Status</TableHead>
                   <TableHead>Test Case Status</TableHead>
                   <TableHead>Tested</TableHead>
+                  <TableHead>Screenshots</TableHead>
+                  <TableHead>Open Observations</TableHead>
                   <TableHead>Uploaded By</TableHead>
                   <TableHead>Last Submission</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -225,6 +227,16 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground">
                         {testedPct(c.testedCount, c.testCaseCount)}
+                      </TableCell>
+                      <TableCell className="tabular-nums text-muted-foreground">
+                        {c.screenshotCount}
+                      </TableCell>
+                      <TableCell>
+                        {c.openObservationCount > 0 ? (
+                          <Badge variant="destructive">{c.openObservationCount}</Badge>
+                        ) : (
+                          <span className="text-muted-foreground">0</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{c.uploadedBy ?? "—"}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">
@@ -269,6 +281,11 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                             View Results
                           </Link>
                         </Button>
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to="/test-results/$crNumber" params={{ crNumber: c.cr_number }}>
+                            Observations
+                          </Link>
+                        </Button>
                       </TableCell>
                     </TableRow>
                   );
@@ -276,12 +293,12 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                 {filtered.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={isAdmin ? 11 : 10}
+                      colSpan={isAdmin ? 13 : 12}
                       className="text-center py-12 text-muted-foreground"
                     >
                       {isAdmin
                         ? "No CRs."
-                        : "Nothing in your bucket yet — an ITPM or PMO assigns CRs to you from CR Allocation."}
+                        : "Nothing in your bucket yet — claim a CR from CR Allocation, or ask an ITPM or PMO to assign one."}
                     </TableCell>
                   </TableRow>
                 )}
