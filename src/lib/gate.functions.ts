@@ -1,6 +1,6 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
 // Append-only security-event log (TAGIC-IR-GL-001 §3.7 / M3). Deliberately
@@ -37,7 +37,16 @@ export async function logSecurityEvent(
 // Wrapped in createServerOnlyFn so the build keeps its
 // @tanstack/react-start/server import out of the client bundle (this file
 // is reachable from route/component code).
-export type StaffRole = "BA" | "ITPM" | "PMO" | "Tester";
+export type StaffRole = "BA" | "ITPM" | "PMO" | "Tester" | "Business User";
+
+// Business User is a deliberately narrow role: it reviews UAT test results
+// (and, with observations, raises and closes them) for the applications on
+// its own spoc_applications list, and nothing else. Every other screen's
+// server functions reject it through assertHasRoleOrAdmin below; the few
+// test-result readers it needs call assertCanViewTestResults instead.
+export function isBusinessUser(session: { isAdmin: boolean; role: StaffRole | null }): boolean {
+  return !session.isAdmin && session.role === "Business User";
+}
 
 export const requireSessionUser = createServerOnlyFn(
   async (): Promise<{
@@ -133,6 +142,53 @@ export function assertHasRoleOrAdmin(session: {
   if (!session.isAdmin && session.role == null) {
     void logSecurityEvent("access_denied", session.email ?? null, { reason: "no_role_assigned" });
     throw new Error("Forbidden: your account has no role assigned. Contact an administrator.");
+  }
+  if (isBusinessUser(session)) {
+    void logSecurityEvent("access_denied", session.email ?? null, { reason: "business_user_scope" });
+    throw new Error("Forbidden: business users can only open Test Results.");
+  }
+}
+
+// Gate for the test-result readers a Business User needs (CR list, test
+// cases, screenshots). Same as assertHasRoleOrAdmin for every other role;
+// a Business User passes too, and canSeeApplication() then scopes them to
+// their own applications.
+export function assertCanViewTestResults(session: {
+  isAdmin: boolean;
+  role: StaffRole | null;
+  email?: string;
+}): void {
+  if (isBusinessUser(session)) return;
+  assertHasRoleOrAdmin(session);
+}
+
+// True when the session may see a CR of this application. Only narrows
+// Business Users (to their spoc_applications); every other role keeps
+// whatever visibility the calling function already gives it.
+export function canSeeApplication(
+  session: { isAdmin: boolean; role: StaffRole | null; spocApplications: string[] },
+  application: string | null | undefined,
+): boolean {
+  if (!isBusinessUser(session)) return true;
+  return !!application && session.spocApplications.includes(application);
+}
+
+// Single-CR version of canSeeApplication for the test-result readers.
+// Every role but Business User passes untouched.
+export async function assertCanSeeCrTestResults(
+  supabaseAdmin: SupabaseClient<Database>,
+  crNumber: string,
+  session: { isAdmin: boolean; role: StaffRole | null; spocApplications: string[] },
+): Promise<void> {
+  if (!isBusinessUser(session)) return;
+  const { data: cr, error } = await supabaseAdmin
+    .from("crs")
+    .select("application")
+    .eq("cr_number", crNumber)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!cr || !canSeeApplication(session, cr.application)) {
+    throw new Error("Forbidden: this CR is not in your applications");
   }
 }
 

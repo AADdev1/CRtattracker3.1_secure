@@ -66,7 +66,7 @@ import {
   createUserAccount, deleteUserAccount, listUsers, updateUserFields,
 } from "@/lib/user-management.functions";
 
-const JOB_ROLES: StaffRole[] = ["BA", "ITPM", "PMO", "Tester"];
+const JOB_ROLES: StaffRole[] = ["BA", "ITPM", "PMO", "Tester", "Business User"];
 const NO_ROLE = "none";
 
 type UserRow = {

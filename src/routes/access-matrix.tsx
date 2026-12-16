@@ -42,7 +42,15 @@ interface ScreenRow {
   itpm?: Cell;
   ba?: Cell;
   tester?: Cell;
+  // Left out on most rows: a Business User can open Test Results only, so
+  // every other screen falls back to BUSINESS_USER_DEFAULT below.
+  businessUser?: Cell;
 }
+
+const BUSINESS_USER_DEFAULT: Cell = {
+  level: "none",
+  note: "Business Users can open Test Results only — the route redirects there and the server rejects the call.",
+};
 
 const SCREENS: ScreenRow[] = [
   {
@@ -122,7 +130,7 @@ const SCREENS: ScreenRow[] = [
     name: "TAT Calculator Logic",
     route: "/tat-logic",
     description: "Static explainer: how working days, hold days, and Green/Amber/Red are computed.",
-    uniform: { level: "view", note: "Identical for every role, including Tester — reference content only, gated on having a role or being Admin. Nothing to edit." },
+    uniform: { level: "view", note: "Identical for every staff role, including Tester (not Business User) — reference content only, gated on having a role or being Admin. Nothing to edit." },
   },
   {
     name: "KPI Configuration",
@@ -200,6 +208,40 @@ const SCREENS: ScreenRow[] = [
     itpm: { level: "view", note: "Same scoping as CR Planner's grid (own ITPM CRs only). Purely read-only page — no edit controls exist here for anyone." },
     ba: { level: "none" },
     tester: { level: "none" },
+  },
+  {
+    name: "Test Results",
+    route: "/test-result-screenshots",
+    description: "Screenshot evidence per test case, by CR, with a full-size viewer.",
+    flag: "Release 2 · testing",
+    admin: { level: "full", note: "Sees every CR's screenshots and can upload for any CR." },
+    pmo: { level: "view", note: "Every CR's screenshots, read-only." },
+    itpm: { level: "view", note: "Every CR's screenshots, read-only." },
+    ba: { level: "view", note: "Every CR's screenshots, read-only." },
+    tester: { level: "scoped", note: "Uploads screenshots for approved test cases (from Test Case Upload or Review) and views every CR's screenshots." },
+    businessUser: { level: "view", note: "Only CRs whose application is on their spoc_applications list — the CR picker, test cases and screenshots are all filtered server-side." },
+  },
+  {
+    name: "Scrum",
+    route: "/scrum",
+    description: "Daily scrum board: CRs by phase, points to discuss, notes, carry-forward and AI actionables.",
+    flag: "scrum",
+    admin: { level: "view", note: "Every board and note, read-only." },
+    pmo: { level: "full", note: "Write notes, open and close points, general notes." },
+    itpm: { level: "full", note: "Same as PMO." },
+    ba: { level: "full", note: "Same as PMO." },
+    tester: { level: "none", note: "Route redirects home." },
+  },
+  {
+    name: "Production Support",
+    route: "/production-support",
+    description: "Production incident tickets with their fix trail, linked to deployments.",
+    flag: "prodSupport",
+    admin: { level: "view", note: "Every ticket, read-only." },
+    pmo: { level: "full", note: "Add, edit and import tickets; link them to deployments." },
+    itpm: { level: "full", note: "Same as PMO." },
+    ba: { level: "full", note: "Same as PMO." },
+    tester: { level: "none", note: "Route redirects home and the server rejects Testers." },
   },
   {
     name: "Deployment Planning",
@@ -313,6 +355,7 @@ function AccessMatrixPage() {
                   <TableHead className="min-w-56">ITPM</TableHead>
                   <TableHead className="min-w-56">BA</TableHead>
                   <TableHead className="min-w-56">Tester</TableHead>
+                  <TableHead className="min-w-56">Business User</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -331,12 +374,15 @@ function AccessMatrixPage() {
                       )}
                     </TableCell>
                     {s.uniform ? (
-                      <TableCell colSpan={5} className="align-top">
-                        <AccessPill level={s.uniform.level} label={s.uniform.label} />
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground max-w-2xl">
-                          {s.uniform.note}
-                        </p>
-                      </TableCell>
+                      <>
+                        <TableCell colSpan={5} className="align-top">
+                          <AccessPill level={s.uniform.level} label={s.uniform.label} />
+                          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground max-w-2xl">
+                            {s.uniform.note}
+                          </p>
+                        </TableCell>
+                        <RoleCell cell={s.businessUser ?? BUSINESS_USER_DEFAULT} />
+                      </>
                     ) : (
                       <>
                         <RoleCell cell={s.admin} />
@@ -344,6 +390,7 @@ function AccessMatrixPage() {
                         <RoleCell cell={s.itpm} />
                         <RoleCell cell={s.ba} />
                         <RoleCell cell={s.tester} />
+                        <RoleCell cell={s.businessUser ?? BUSINESS_USER_DEFAULT} />
                       </>
                     )}
                   </TableRow>

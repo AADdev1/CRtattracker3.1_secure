@@ -1070,7 +1070,7 @@ export type Database = {
       deployment_status: "Planned" | "Completed" | "Cancelled"
       kpi_role: "ITPM" | "BA"
       kpi_status: "pending" | "not_started" | "green" | "amber" | "red"
-      staff_role: "BA" | "ITPM" | "PMO" | "Tester"
+      staff_role: "BA" | "ITPM" | "PMO" | "Tester" | "Business User"
       test_case_status: "Pending" | "Submitted" | "Sent Back for Revision" | "Approved"
       test_case_execution_status: "Pending" | "Tested" | "Defect Raised"
     }
@@ -1212,7 +1212,7 @@ export const Constants = {
       deployment_status: ["Planned", "Completed", "Cancelled"],
       kpi_role: ["ITPM", "BA"],
       kpi_status: ["pending", "not_started", "green", "amber", "red"],
-      staff_role: ["BA", "ITPM", "PMO", "Tester"],
+      staff_role: ["BA", "ITPM", "PMO", "Tester", "Business User"],
       test_case_status: ["Pending", "Submitted", "Sent Back for Revision", "Approved"],
       test_case_execution_status: ["Pending", "Tested", "Defect Raised"],
     },

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { Search } from "lucide-react";
 import { useAppUser } from "@/lib/app-user";
+import { canApproveTestCases } from "@/lib/roles";
 import { FEATURES } from "@/lib/release-config";
 import { listSubmittedForApproval } from "@/lib/test-cases.functions";
 
@@ -30,7 +31,7 @@ function TestCaseApprovalPage() {
   const { isAdmin, role, isTestCaseApprover, isLoading: userLoading } = useAppUser();
   // A no-role account can't use the approver flag alone to get in — it's
   // only meaningful paired with an actual staff role.
-  const canAccess = FEATURES.testing && (isAdmin || (role != null && isTestCaseApprover));
+  const canAccess = FEATURES.testing && canApproveTestCases({ isAdmin, role, isTestCaseApprover });
 
   useEffect(() => {
     if (!userLoading && !canAccess) navigate({ to: "/" });

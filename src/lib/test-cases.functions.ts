@@ -21,7 +21,13 @@
 import * as XLSX from "xlsx";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSessionUser, assertHasRoleOrAdmin } from "@/lib/gate.functions";
+import {
+  requireSessionUser,
+  assertHasRoleOrAdmin,
+  assertCanViewTestResults,
+  assertCanSeeCrTestResults,
+} from "@/lib/gate.functions";
+import { canApproveTestCases } from "@/lib/roles";
 import { assertFeatureEnabled } from "@/lib/release-config";
 import { assertFileSizeOk, assertPayloadSizeOk, assertRowCountOk } from "@/lib/upload-limits";
 import { text, optionalText, validated } from "@/lib/validation";
@@ -347,7 +353,7 @@ export const listSubmittedForApproval = createServerFn({ method: "GET" }).handle
     await requireSessionUser();
   // A no-role account can't use the approver flag to get in — the flag is
   // only meaningful paired with an actual staff role.
-  if (!isAdmin && !(role != null && isTestCaseApprover)) throw new Error("Forbidden");
+  if (!canApproveTestCases({ isAdmin, role, isTestCaseApprover })) throw new Error("Forbidden");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   const { data: testCases, error: tcErr } = await supabaseAdmin
@@ -403,7 +409,7 @@ export const updateApproverComment = createServerFn({ method: "POST" })
       await requireSessionUser();
     // A no-role account can't use the approver flag to get in — the flag
     // is only meaningful paired with an actual staff role.
-    if (!isAdmin && !(role != null && isTestCaseApprover)) throw new Error("Forbidden");
+    if (!canApproveTestCases({ isAdmin, role, isTestCaseApprover })) throw new Error("Forbidden");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const { data: row, error: fetchErr } = await supabaseAdmin
@@ -460,7 +466,7 @@ export const approveTestCases = createServerFn({ method: "POST" })
       await requireSessionUser();
     // A no-role account can't use the approver flag to get in — the flag
     // is only meaningful paired with an actual staff role.
-    if (!isAdmin && !(role != null && isTestCaseApprover)) throw new Error("Forbidden");
+    if (!canApproveTestCases({ isAdmin, role, isTestCaseApprover })) throw new Error("Forbidden");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     await assertApproverForCr(supabaseAdmin, data.crNumber, userName, isAdmin, spocApplications);
 
@@ -491,7 +497,7 @@ export const sendBackTestCases = createServerFn({ method: "POST" })
       await requireSessionUser();
     // A no-role account can't use the approver flag to get in — the flag
     // is only meaningful paired with an actual staff role.
-    if (!isAdmin && !(role != null && isTestCaseApprover)) throw new Error("Forbidden");
+    if (!canApproveTestCases({ isAdmin, role, isTestCaseApprover })) throw new Error("Forbidden");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     await assertApproverForCr(supabaseAdmin, data.crNumber, userName, isAdmin, spocApplications);
 
@@ -551,8 +557,10 @@ export const getTestCases = createServerFn({ method: "GET" })
   .validator(validated(z.object({ crNumber: text })))
   .handler(async ({ data }) => {
     assertFeatureEnabled("testing");
-    assertHasRoleOrAdmin(await requireSessionUser());
+    const session = await requireSessionUser();
+    assertCanViewTestResults(session);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await assertCanSeeCrTestResults(supabaseAdmin, data.crNumber, session);
     const { data: rows, error } = await supabaseAdmin
       .from("test_cases")
       .select("*")

@@ -24,11 +24,12 @@ import {
   MessagesSquare,
   LifeBuoy,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useAppUser } from "@/lib/app-user";
+import { canApproveTestCases } from "@/lib/roles";
 import { FEATURES } from "@/lib/release-config";
 
 // Testers only ever see Dashboard + Test Case Upload — the rest of these
@@ -148,6 +149,9 @@ const nav = [
   },
 ] as const;
 
+// The only screens a Business User can open.
+const BUSINESS_USER_PATHS: readonly string[] = ["/test-result-screenshots"];
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
@@ -159,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canSeeTesterNav = isAdmin || role === "Tester";
   // A no-role account can't use the approver flag alone to get in — it's
   // only meaningful paired with an actual staff role.
-  const canSeeApproverNav = isAdmin || (role != null && isTestCaseApprover);
+  const canSeeApproverNav = canApproveTestCases({ isAdmin, role, isTestCaseApprover });
   const canSeeCrSizes = isAdmin || role === "PMO" || role === "BA" || role === "ITPM";
   const canSeeSecurityReport = isAdmin || role === "ITPM";
   // Admin can view Deployment Management (read-only — see deployment.functions.ts)
@@ -174,6 +178,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   // legitimate use for any screen in this app — matches the server-side
   // assertHasRoleOrAdmin() gate now applied to every previously-open read.
   const noRoleBlocked = !isAdmin && role == null;
+  // Business User: Test Results only (see gate.functions.ts isBusinessUser).
+  // Every other screen's server functions already reject them; this keeps
+  // them off those pages instead of showing a page full of errors.
+  const isBusinessUser = role === "Business User" && !isAdmin;
+  const businessUserOffLimits =
+    isBusinessUser && !BUSINESS_USER_PATHS.some((p) => pathname.startsWith(p));
+  useEffect(() => {
+    if (businessUserOffLimits) void router.navigate({ to: "/test-result-screenshots" });
+  }, [businessUserOffLimits, router]);
   // Persisted across navigations (AppShell remounts per route) and reloads
   // via localStorage — this is a pure UI preference, no reason to round-trip
   // it through the backend.
@@ -265,6 +278,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             // No role and not Admin = no legitimate use for any screen —
             // this must win over every other check below.
             if (noRoleBlocked) return null;
+            if (isBusinessUser && !BUSINESS_USER_PATHS.includes(item.to)) return null;
             // Release gate — wins over every role check below too. A
             // module outside the current release is invisible regardless
             // of who's looking at it.
@@ -318,7 +332,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
       </aside>
-      <main className="flex-1 min-w-0 overflow-x-hidden">{children}</main>
+      <main className="flex-1 min-w-0 overflow-x-hidden">
+        {businessUserOffLimits ? null : children}
+      </main>
     </div>
   );
 }
