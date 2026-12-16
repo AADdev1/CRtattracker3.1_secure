@@ -31,7 +31,12 @@
 // test_case_number) to digits-only and comparing.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireSessionUser, assertHasRoleOrAdmin } from "@/lib/gate.functions";
+import {
+  requireSessionUser,
+  assertCanViewTestResults,
+  canSeeApplication,
+  assertCanSeeCrTestResults,
+} from "@/lib/gate.functions";
 import { assertFeatureEnabled } from "@/lib/release-config";
 import {
   assertScreenshotFileOk,
@@ -345,8 +350,10 @@ export const getScreenshotsForCr = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }) => {
     assertFeatureEnabled("testing");
-    assertHasRoleOrAdmin(await requireSessionUser());
+    const session = await requireSessionUser();
+    assertCanViewTestResults(session);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await assertCanSeeCrTestResults(supabaseAdmin, data.crNumber, session);
 
     const { data: testCases, error: tcErr } = await supabaseAdmin
       .from("test_cases")
@@ -419,17 +426,22 @@ export const getScreenshotsForCr = createServerFn({ method: "GET" })
 // Populates the required CR dropdown on the centralized Test Results
 // screen. Deliberately open to any role/Admin — everyone views, unlike
 // listAllCrsForTesting (Tester/Admin-only) in test-cases.functions.ts.
+// Business Users only get CRs of their own applications.
 export const listCrsForTestResults = createServerFn({ method: "GET" }).handler(async () => {
   assertFeatureEnabled("testing");
-  assertHasRoleOrAdmin(await requireSessionUser());
+  const session = await requireSessionUser();
+  assertCanViewTestResults(session);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("crs")
-    .select("cr_number, title")
+    .select("cr_number, title, application")
     .order("cr_number");
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? [])
+    .filter((c) => canSeeApplication(session, c.application))
+    .map((c) => ({ cr_number: c.cr_number, title: c.title }));
 });
+}
 
 // --- Client-side helpers (build FormData, run compression, call the
 // server function) — same client-parse/server-write split as

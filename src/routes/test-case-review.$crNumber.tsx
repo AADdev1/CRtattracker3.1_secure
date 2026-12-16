@@ -33,6 +33,7 @@ import {
 import { ArrowLeft, Download, AlertTriangle, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAppUser } from "@/lib/app-user";
+import { canApproveTestCases } from "@/lib/roles";
 import { FEATURES } from "@/lib/release-config";
 import {
   getCrTestingHeader,
@@ -120,7 +121,7 @@ function TestCaseReviewPage() {
   const rows = data.data?.rows ?? [];
   const header = data.data?.header;
   const status = rows[0]?.status ?? "Pending";
-  const canAct = (isAdmin || isTestCaseApprover) && status === "Submitted";
+  const canAct = canApproveTestCases({ isAdmin, role, isTestCaseApprover }) && status === "Submitted";
   // Deliberately no isAdmin bypass — only the Tester role can update
   // execution status, matching the server-side check.
   const canEditExecution = role === "Tester" && status === "Approved";
