@@ -82,7 +82,7 @@ export function TicketImportPanel() {
                 {fileName}: <b>{good.length}</b> rows ready
                 {bad.length > 0 && (
                   <>
-                    , <b className="text-red-600">{bad.length}</b> with problems (skipped)
+                    , <b className="text-red-600 dark:text-red-400">{bad.length}</b> with problems (skipped)
                   </>
                 )}
                 .

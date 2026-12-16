@@ -579,7 +579,9 @@ function ObservationItem({
           <span
             className={cn(
               "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-              isOpen ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700",
+              isOpen
+                ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300"
+                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
             )}
           >
             {isOpen ? <CircleDot className="size-3" /> : <CircleCheck className="size-3" />}
@@ -713,9 +715,10 @@ function KindTag({ tone, children }: { tone: "green" | "amber" | "blue"; childre
     <span
       className={cn(
         "ml-1.5 rounded px-1 py-px text-[10px] font-medium",
-        tone === "green" && "bg-emerald-50 text-emerald-700",
-        tone === "amber" && "bg-amber-50 text-amber-700",
-        tone === "blue" && "bg-sky-50 text-sky-700",
+        tone === "green" &&
+          "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+        tone === "amber" && "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+        tone === "blue" && "bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
       )}
     >
       {children}

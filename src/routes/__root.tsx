@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { CurrentUserProvider } from "@/lib/current-user";
+import { THEME_INIT_SCRIPT, useTheme } from "@/lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -108,8 +109,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: THEME_INIT_SCRIPT may add the "dark" class
+    // to <html> before React hydrates it.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Before anything is drawn: apply the saved theme, no white flash. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -129,7 +134,14 @@ function RootComponent() {
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
       </CurrentUserProvider>
-      <Toaster richColors position="top-right" />
+      <ThemedToaster />
     </QueryClientProvider>
   );
+}
+
+// Always mounted, so it also keeps a "same as my computer" theme in step
+// when the computer switches between light and dark.
+function ThemedToaster() {
+  const { resolvedTheme } = useTheme();
+  return <Toaster richColors position="top-right" theme={resolvedTheme} />;
 }

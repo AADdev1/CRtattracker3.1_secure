@@ -23,12 +23,27 @@ import {
   KeyRound,
   MessagesSquare,
   LifeBuoy,
+  ChevronDown,
+  Sun,
+  Moon,
+  Monitor,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useAppUser } from "@/lib/app-user";
+import { parseThemeChoice, useTheme } from "@/lib/theme";
 import { canApproveTestCases } from "@/lib/roles";
 import { FEATURES } from "@/lib/release-config";
 
@@ -221,7 +236,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       >
         <div className="px-3 py-5 border-b border-sidebar-border flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          {/* Clicking the name opens the account menu: theme and sign out. */}
+          <UserMenu userName={userName} isAdmin={isAdmin} collapsed={collapsed} onLogout={onLogout}>
             <div className="size-9 rounded-md bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center shrink-0">
               <Activity className="size-5" />
             </div>
@@ -229,9 +245,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="min-w-0">
                 <div className="font-semibold text-xl leading-tight truncate">Kpisavvy</div>
                 {userName && (
-                  <div className="text-base text-sidebar-foreground/60 truncate max-w-40">
-                    {userName}
-                    {isAdmin ? " · Admin" : ""}
+                  <div className="text-base text-sidebar-foreground/60 truncate max-w-40 flex items-center gap-1">
+                    <span className="truncate">
+                      {userName}
+                      {isAdmin ? " · Admin" : ""}
+                    </span>
+                    <ChevronDown className="size-3.5 shrink-0 opacity-70" />
                   </div>
                 )}
                 {lastLogin && (
@@ -241,7 +260,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               </div>
             )}
-          </div>
+          </UserMenu>
           {!collapsed && (
             <Button
               variant="ghost"
@@ -362,4 +381,71 @@ export function PageHeader({
 
 export function PageBody({ children }: { children: ReactNode }) {
   return <div className="p-8 space-y-6">{children}</div>;
+}
+
+function UserMenu({
+  userName,
+  isAdmin,
+  collapsed,
+  onLogout,
+  children,
+}: {
+  userName: string | null | undefined;
+  isAdmin: boolean;
+  collapsed: boolean;
+  onLogout: () => void;
+  children: ReactNode;
+}) {
+  const { theme, setTheme } = useTheme();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid="user-menu-trigger"
+          title="Theme and sign out"
+          className="flex items-center gap-2 min-w-0 -m-1 p-1 rounded-md text-left outline-none transition-colors hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
+        >
+          {children}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        side={collapsed ? "right" : "bottom"}
+        className="w-60"
+        data-testid="user-menu"
+      >
+        {userName && (
+          <>
+            <DropdownMenuLabel className="font-normal">
+              <div className="text-xs text-muted-foreground">Signed in as</div>
+              <div className="truncate font-medium">
+                {userName}
+                {isAdmin ? " · Admin" : ""}
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+          Theme
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(parseThemeChoice(v))}>
+          <DropdownMenuRadioItem className="gap-2" value="light" data-testid="theme-light">
+            <Sun className="size-4" /> Light
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem className="gap-2" value="dark" data-testid="theme-dark">
+            <Moon className="size-4" /> Dark
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem className="gap-2" value="system" data-testid="theme-system">
+            <Monitor className="size-4" /> Same as my computer
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onLogout}>
+          <LogOut className="size-4" /> Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }

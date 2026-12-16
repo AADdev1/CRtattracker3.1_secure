@@ -650,7 +650,7 @@ function PreviewInner({
                   }}
                   title="Observations (O)"
                   className={cn(
-                    "absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg bg-white px-1.5 py-3 text-slate-800 shadow-lg transition-opacity",
+                    "absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg bg-card px-1.5 py-3 text-card-foreground shadow-lg transition-opacity",
                     panelOpen && "pointer-events-none opacity-0",
                   )}
                 >

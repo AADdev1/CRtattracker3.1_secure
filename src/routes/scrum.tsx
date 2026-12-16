@@ -788,7 +788,7 @@ function TicketsBoard({
                           .join(" · ")}
                       </div>
                       {t.targetDate && (
-                        <div className={cn("text-sm", overdue && "font-medium text-red-600")}>
+                        <div className={cn("text-sm", overdue && "font-medium text-red-600 dark:text-red-400")}>
                           Target {fmtDate(t.targetDate)}
                           {overdue ? " (overdue)" : ""}
                         </div>

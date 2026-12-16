@@ -259,7 +259,7 @@ function TicketRowView({ t, onOpen }: { t: ListedTicket; onOpen: () => void }) {
       </TableCell>
       <TableCell>{t.assigned_to ?? "—"}</TableCell>
       <TableCell className="whitespace-nowrap">{fmtDate(t.raised_date)}</TableCell>
-      <TableCell className={cn("whitespace-nowrap", overdue && "font-medium text-red-600")}>
+      <TableCell className={cn("whitespace-nowrap", overdue && "font-medium text-red-600 dark:text-red-400")}>
         {fmtDate(t.target_date)}
         {overdue && " (overdue)"}
       </TableCell>
