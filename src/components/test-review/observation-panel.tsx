@@ -710,7 +710,7 @@ function ObservationItem({
                           <img
                             src={att.url}
                             alt=""
-                            className="h-8 w-12 rounded object-cover object-top"
+                            className="h-8 w-12 rounded bg-background object-contain"
                           />
                         ) : (
                           <ImageIcon className="size-3" />

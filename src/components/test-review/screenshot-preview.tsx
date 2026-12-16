@@ -1,8 +1,10 @@
 // Full-size screenshot preview on the Test Results page.
 //
-//  - Clicking a thumbnail opens it over the whole screen at its real size
-//    (no scaling); big ones scroll. Z fits it to the screen, F goes to the
-//    browser's full screen, Esc closes.
+//  - Clicking a thumbnail opens it over the whole screen, fitted: it grows
+//    or shrinks, keeping its shape, until it touches the top and bottom or
+//    the left and right edges — never cropped, never stretched out of shape.
+//    Z shows it at its real pixel size instead (big ones scroll), F goes to
+//    the browser's full screen, Esc closes.
 //  - ← / → step through the screenshots shown on the page (Shift jumps a
 //    test case). The strip at the bottom shows them all.
 //  - Moving the mouse to the right edge slides in the observations window;
@@ -218,7 +220,8 @@ function PreviewInner({
   // ── View state ──
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [scope, setScope] = useState<ObservationScope>("tc");
-  const [fit, setFit] = useState(false);
+  // Fitted by default; Z switches to real pixel size.
+  const [fit, setFit] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -582,7 +585,11 @@ function PreviewInner({
             >
               {shot?.url ? (
                 fit ? (
-                  <div className="flex h-full w-full items-center justify-center p-4">
+                  // Fitted: the <img> box fills the stage and object-contain
+                  // scales the picture (up or down, same shape) until it
+                  // meets one pair of edges. drop-shadow follows the picture
+                  // itself, not the empty bands beside it.
+                  <div className="h-full w-full p-2">
                     <img
                       key={shot.id}
                       src={shot.url}
@@ -594,7 +601,7 @@ function PreviewInner({
                           h: e.currentTarget.naturalHeight,
                         })
                       }
-                      className="max-h-full max-w-full object-contain shadow-2xl"
+                      className="block h-full w-full object-contain drop-shadow-2xl"
                     />
                   </div>
                 ) : (
@@ -862,7 +869,8 @@ function Filmstrip({
         </span>
         {natural && (
           <span className="text-slate-500" data-testid="image-size">
-            {natural.w} × {natural.h} px · {fit ? "fitted to screen" : "actual size"}
+            {natural.w} × {natural.h} px ·{" "}
+            {fit ? "fitted to screen (Z for actual size)" : "actual size (Z to fit)"}
           </span>
         )}
         <span className="ml-auto hidden text-slate-500 lg:inline">
@@ -904,7 +912,7 @@ function Filmstrip({
                       src={s.shot.url}
                       alt=""
                       loading="lazy"
-                      className="h-full w-full object-cover object-top"
+                      className="h-full w-full object-contain"
                     />
                   ) : (
                     <ImageOff className="m-auto size-4 text-slate-500" />

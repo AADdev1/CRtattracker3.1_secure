@@ -290,7 +290,7 @@ function TestResultScreenshotsPage() {
                         src={s.url}
                         alt={`TC${g.testCaseNumber} result ${s.sequence}`}
                         loading="lazy"
-                        className="h-full w-full object-cover object-top"
+                        className="h-full w-full object-contain"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center">
