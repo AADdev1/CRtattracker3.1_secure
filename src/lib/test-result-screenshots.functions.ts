@@ -159,11 +159,16 @@ export const uploadScreenshot = createServerFn({ method: "POST" })
 
     const { data: cr, error: crErr } = await supabaseAdmin
       .from("crs")
-      .select("cr_number")
+      .select("cr_number, tester")
       .eq("cr_number", crNumber)
       .maybeSingle();
     if (crErr) throw new Error(crErr.message);
     if (!cr) throw new Error("CR not found");
+    // A tester can only upload results for a CR in their own bucket
+    // (assigned by ITPM/PMO or claimed from CR Allocation).
+    if (!isAdmin && cr.tester !== userName) {
+      throw new Error("Forbidden: this CR is not assigned to you for testing");
+    }
 
     let tcNormalized: string;
     let tcRaw: string;

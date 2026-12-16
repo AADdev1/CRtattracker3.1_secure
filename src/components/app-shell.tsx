@@ -90,7 +90,7 @@ const nav = [
   },
   {
     to: "/test-case-upload",
-    label: "Test Case Upload",
+    label: "My Testing Bucket",
     icon: FileSpreadsheet,
     requiresTesterAccess: true,
     feature: "testing",
@@ -157,9 +157,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { userName, isAdmin, role, isTestCaseApprover } = useAppUser();
   const isTester = role === "Tester" && !isAdmin;
-  // CR Allocation is a BA/ITPM/PMO feature — separate from the Tester's
-  // Test Case Management module.
-  const canSeeAllocation = isAdmin || (role != null && role !== "Tester");
+  // CR Allocation: BA/ITPM/PMO allocate owners; Testers see it too, but
+  // only for the Claim CR (for testing) view.
+  const canSeeAllocation =
+    isAdmin || role === "BA" || role === "ITPM" || role === "PMO" || role === "Tester";
   const canSeeTesterNav = isAdmin || role === "Tester";
   // A no-role account can't use the approver flag alone to get in — it's
   // only meaningful paired with an actual staff role.

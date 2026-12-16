@@ -29,6 +29,7 @@ import {
 } from "@/lib/gate.functions";
 import { canApproveTestCases } from "@/lib/roles";
 import { releaseTesterIfDone } from "@/lib/tester-release";
+import { openObservationCounts } from "@/lib/observations.functions";
 import { assertFeatureEnabled } from "@/lib/release-config";
 import { assertFileSizeOk, assertPayloadSizeOk, assertRowCountOk } from "@/lib/upload-limits";
 import { text, optionalText, validated } from "@/lib/validation";
@@ -110,6 +111,18 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
   if (tcErr) throw new Error(tcErr.message);
 
   const crs = isAdmin ? crsRaw : (crsRaw ?? []).filter((c) => c.tester === userName);
+  const crNumbers = (crs ?? []).map((c) => c.cr_number);
+
+  // Screenshot and open-observation counts for the bucket's columns.
+  const [{ data: shots, error: shotErr }, openObs] = await Promise.all([
+    crNumbers.length
+      ? supabaseAdmin.from("test_result_screenshots").select("cr_number").in("cr_number", crNumbers)
+      : Promise.resolve({ data: [] as { cr_number: string }[], error: null }),
+    openObservationCounts(supabaseAdmin, crNumbers),
+  ]);
+  if (shotErr) throw new Error(shotErr.message);
+  const shotsByCr = new Map<string, number>();
+  for (const r of shots ?? []) shotsByCr.set(r.cr_number, (shotsByCr.get(r.cr_number) ?? 0) + 1);
 
   const statusByCr = new Map<string, string>();
   const countByCr = new Map<string, number>();
@@ -142,6 +155,8 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
     uploadedBy: uploadedByCr.get(cr.cr_number) ?? null,
     approvedBy: approvedByCr.get(cr.cr_number) ?? null,
     hasNeedsRetest: needsRetestByCr.get(cr.cr_number) ?? false,
+    screenshotCount: shotsByCr.get(cr.cr_number) ?? 0,
+    openObservationCount: openObs.get(cr.cr_number) ?? 0,
   }));
 });
 
