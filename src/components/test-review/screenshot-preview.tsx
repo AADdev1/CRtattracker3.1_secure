@@ -3,20 +3,32 @@
 //  - Clicking a thumbnail opens it over the whole screen, fitted: it grows
 //    or shrinks, keeping its shape, until it touches the top and bottom or
 //    the left and right edges — never cropped, never stretched out of shape.
-//    Z shows it at its real pixel size instead (big ones scroll), F goes to
-//    the browser's full screen, Esc closes.
+//    Clicking it zooms in (about 2×) on the spot clicked; drag to move
+//    around, click again to fit. Z shows it at its real pixel size instead
+//    (big ones scroll), F goes to the browser's full screen, Esc closes.
 //  - ← / → step through the screenshots shown on the page (Shift jumps a
-//    test case). The strip at the bottom shows them all.
+//    test case). The strip of all of them stays tucked under the bottom
+//    edge and slides up when the mouse reaches it.
 //  - Moving the mouse to the right edge slides in the observations window;
 //    moving it away slides it out again (not while typing in it).
 //  - A "TC1FR20" link, or an observation on a screenshot of a test case
 //    the page has filtered out, widens the preview to every screenshot of
 //    the CR so the link still lands.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ChevronsLeft,
   ChevronsRight,
   Expand,
@@ -49,6 +61,15 @@ import {
   type ObservationsStatus,
   type ResolveShotRef,
 } from "@/components/test-review/observation-panel";
+
+/** How the screenshot is sized: fitted to the screen, its real pixel size
+ * (Z), or zoomed in on a clicked spot (scale = screen px per image px). */
+type View = { mode: "fit" } | { mode: "actual" } | { mode: "zoom"; scale: number };
+/** A click zooms to twice the fitted size, and at least to real size. */
+const CLICK_ZOOM = 2;
+const STRIP_HIDE_DELAY_MS = 300;
+/** How close to the bottom edge the mouse must come to bring up the strip. */
+const STRIP_HOT_PX = 24;
 
 /** One test case's screenshots, as getScreenshotsForCr returns them. */
 export interface PreviewGroup {
@@ -223,8 +244,19 @@ function PreviewInner({
   // ── View state ──
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [scope, setScope] = useState<ObservationScope>("tc");
-  // Fitted by default; Z switches to real pixel size.
-  const [fit, setFit] = useState(true);
+  // Fitted by default; a click zooms in, Z switches to real pixel size.
+  const [view, setView] = useState<View>({ mode: "fit" });
+  const fit = view.mode === "fit";
+  // The spot clicked, so the zoomed picture keeps it under the mouse.
+  const zoomAnchor = useRef<{ fx: number; fy: number; cx: number; cy: number } | null>(null);
+  // Dragging a zoomed picture moves it; the click that ends a drag is not a click.
+  const pan = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(
+    null,
+  );
+  const panned = useRef(false);
+  // The strip of screenshots under the bottom edge.
+  const [stripShown, setStripShown] = useState(false);
+  const stripTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
   // Opened from a test case's observation list: start with the window open
@@ -301,6 +333,83 @@ function PreviewInner({
   };
   useEffect(() => cancelClose, []);
 
+  const showStrip = () => {
+    if (stripTimer.current) clearTimeout(stripTimer.current);
+    stripTimer.current = null;
+    setStripShown(true);
+  };
+  const hideStripSoon = () => {
+    if (stripTimer.current) return;
+    stripTimer.current = setTimeout(() => {
+      stripTimer.current = null;
+      setStripShown(false);
+    }, STRIP_HIDE_DELAY_MS);
+  };
+  // Follow the mouse: up while it is at the bottom edge or over the strip,
+  // away soon after it goes anywhere else. (Enter/leave events alone miss
+  // the case where the strip slides up under a mouse that isn't moving.)
+  const stageAreaRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const onPreviewMouseMove = (e: ReactMouseEvent) => {
+    const area = stageAreaRef.current?.getBoundingClientRect();
+    if (!area) return;
+    const overPanel = panelOpen && panelRef.current?.contains(e.target as Node);
+    const inX = e.clientX >= area.left && e.clientX <= area.right;
+    const fromBottom = area.bottom - e.clientY;
+    const reach = stripShown ? (dockRef.current?.offsetHeight ?? 0) : STRIP_HOT_PX;
+    if (!overPanel && inX && fromBottom >= 0 && fromBottom <= Math.max(reach, STRIP_HOT_PX))
+      showStrip();
+    else if (stripShown) hideStripSoon();
+  };
+  useEffect(
+    () => () => {
+      if (stripTimer.current) clearTimeout(stripTimer.current);
+    },
+    [],
+  );
+
+  const toggleActualSize = () =>
+    setView((v) => (v.mode === "fit" ? { mode: "actual" } : { mode: "fit" }));
+
+  // A click on the screenshot: zoom in on that spot, or back to fitted.
+  const onStageClick = (e: ReactMouseEvent) => {
+    if (panned.current) {
+      panned.current = false;
+      return;
+    }
+    if (panelOpen && !pinned) {
+      setPanelOpen(false);
+      return;
+    }
+    if (view.mode !== "fit") {
+      setView({ mode: "fit" });
+      return;
+    }
+    const img = e.target instanceof HTMLImageElement ? e.target : null;
+    if (!img || img.dataset.testid !== "stage-image" || !natural) return;
+    // Where the picture sits inside its (bigger) fitted box.
+    const r = img.getBoundingClientRect();
+    const s = Math.min(r.width / natural.w, r.height / natural.h);
+    const pw = natural.w * s;
+    const ph = natural.h * s;
+    const fx = (e.clientX - (r.left + (r.width - pw) / 2)) / pw;
+    const fy = (e.clientY - (r.top + (r.height - ph) / 2)) / ph;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return; // the empty band beside it
+    zoomAnchor.current = { fx, fy, cx: e.clientX, cy: e.clientY };
+    setView({ mode: "zoom", scale: Math.max(1, s * CLICK_ZOOM) });
+  };
+  // Zoomed: scroll so the clicked spot stays under the mouse.
+  useLayoutEffect(() => {
+    const a = zoomAnchor.current;
+    zoomAnchor.current = null;
+    const stage = stageRef.current;
+    const img = stage?.querySelector<HTMLImageElement>("[data-testid=stage-image]");
+    if (!a || !stage || !img || view.mode !== "zoom") return;
+    const r = img.getBoundingClientRect();
+    stage.scrollLeft += r.left + a.fx * r.width - a.cx;
+    stage.scrollTop += r.top + a.fy * r.height - a.cy;
+  }, [view]);
+
   // Opened: take the keyboard, stop the page behind from scrolling.
   useEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
@@ -322,11 +431,13 @@ function PreviewInner({
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  // New screenshot: back to its top-left, size unknown until it loads.
+  // New screenshot: back to its top-left, size unknown until it loads, and
+  // a zoom on the last one doesn't carry over (actual size does).
   const slideKey = slide?.key;
   useEffect(() => {
     stageRef.current?.scrollTo({ top: 0, left: 0 });
     setNatural(null);
+    setView((v) => (v.mode === "zoom" ? { mode: "fit" } : v));
   }, [slideKey]);
 
   // Warm the neighbours so stepping feels instant.
@@ -390,7 +501,7 @@ function PreviewInner({
         break;
       case "z":
       case "Z":
-        setFit((v) => !v);
+        toggleActualSize();
         break;
       case "?":
         setShowKeys((v) => !v);
@@ -399,6 +510,7 @@ function PreviewInner({
         e.preventDefault();
         if (showKeys) setShowKeys(false);
         else if (panelOpen) closePanel();
+        else if (view.mode === "zoom") setView({ mode: "fit" });
         else onClose();
         break;
     }
@@ -425,6 +537,8 @@ function PreviewInner({
       aria-label="Screenshot preview"
       data-testid="screenshot-preview"
       tabIndex={-1}
+      onMouseMove={onPreviewMouseMove}
+      onMouseLeave={() => stripShown && hideStripSoon()}
       className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-100 outline-none"
     >
       {/* ── Top bar ── */}
@@ -502,7 +616,7 @@ function PreviewInner({
           <DarkBtn
             label={fit ? "Show actual size (Z)" : "Fit to screen (Z)"}
             pressed={fit}
-            onClick={() => setFit((v) => !v)}
+            onClick={toggleActualSize}
           >
             {fit ? <Expand className="size-4" /> : <Shrink className="size-4" />}
           </DarkBtn>
@@ -567,25 +681,58 @@ function PreviewInner({
       {/* ── Screenshot + strip, with the observations window over them ── */}
       <div className="relative flex min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1">
+          <div ref={stageAreaRef} className="relative min-h-0 flex-1">
             <div
               ref={stageRef}
               data-testid="stage"
               aria-label="Screenshot"
-              className="absolute inset-0 overflow-auto outline-none"
-              onClick={() => {
-                if (panelOpen && !pinned) setPanelOpen(false);
-              }}
+              data-view={view.mode}
+              className={cn(
+                "absolute inset-0 select-none overflow-auto outline-none",
+                !fit && "cursor-grab active:cursor-grabbing",
+              )}
+              onClick={onStageClick}
               onPointerDown={(e) => {
-                if (e.pointerType === "touch") swipeStart.current = { x: e.clientX, y: e.clientY };
+                const stage = e.currentTarget;
+                panned.current = false;
+                if (e.pointerType === "touch") {
+                  // Swiping steps screenshots only when fitted; zoomed, the
+                  // finger moves the picture.
+                  if (fit) swipeStart.current = { x: e.clientX, y: e.clientY };
+                } else if (!fit && e.button === 0) {
+                  pan.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    left: stage.scrollLeft,
+                    top: stage.scrollTop,
+                    moved: false,
+                  };
+                }
+              }}
+              onPointerMove={(e) => {
+                const p = pan.current;
+                if (!p) return;
+                const dx = e.clientX - p.x;
+                const dy = e.clientY - p.y;
+                if (!p.moved && Math.hypot(dx, dy) < 4) return;
+                if (!p.moved) e.currentTarget.setPointerCapture(e.pointerId);
+                p.moved = true;
+                e.currentTarget.scrollLeft = p.left - dx;
+                e.currentTarget.scrollTop = p.top - dy;
               }}
               onPointerUp={(e) => {
+                if (pan.current?.moved) panned.current = true;
+                pan.current = null;
                 const s = swipeStart.current;
                 swipeStart.current = null;
                 if (!s || e.pointerType !== "touch") return;
                 const dx = e.clientX - s.x;
                 if (Math.abs(dx) > 60 && Math.abs(e.clientY - s.y) < 50)
                   go(index + (dx < 0 ? 1 : -1));
+              }}
+              onPointerCancel={() => {
+                pan.current = null;
+                swipeStart.current = null;
               }}
             >
               {shot?.url ? (
@@ -606,12 +753,16 @@ function PreviewInner({
                           h: e.currentTarget.naturalHeight,
                         })
                       }
-                      className="block h-full w-full object-contain drop-shadow-2xl"
+                      draggable={false}
+                      title="Click to zoom in here"
+                      className="block h-full w-full cursor-zoom-in object-contain drop-shadow-2xl"
                     />
                   </div>
                 ) : (
-                  // Actual size: the image keeps its own pixel size; margin:auto
-                  // centres a small one without cutting off a big one.
+                  // Actual size or zoomed: the image gets its own pixel size
+                  // (times the zoom); margin:auto centres a small one without
+                  // cutting off a big one. Width and height are both set so
+                  // the layout is right before the picture is decoded.
                   <div className="flex min-h-full w-max min-w-full p-6">
                     <img
                       key={shot.id}
@@ -623,6 +774,19 @@ function PreviewInner({
                           w: e.currentTarget.naturalWidth,
                           h: e.currentTarget.naturalHeight,
                         })
+                      }
+                      draggable={false}
+                      style={
+                        natural
+                          ? {
+                              width: Math.round(
+                                natural.w * (view.mode === "zoom" ? view.scale : 1),
+                              ),
+                              height: Math.round(
+                                natural.h * (view.mode === "zoom" ? view.scale : 1),
+                              ),
+                            }
+                          : undefined
                       }
                       className="m-auto block h-auto max-w-none shadow-2xl"
                     />
@@ -640,6 +804,17 @@ function PreviewInner({
                 </div>
               )}
             </div>
+
+            {!fit && natural && (
+              <div
+                data-testid="zoom-level"
+                className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs text-slate-100 shadow-lg backdrop-blur"
+              >
+                {view.mode === "zoom"
+                  ? `Zoomed ${Math.round(view.scale * 100)}% · drag to move · click to fit`
+                  : "Actual size · drag to move · click or Z to fit"}
+              </div>
+            )}
 
             {slides.length > 1 && (
               <>
@@ -693,16 +868,49 @@ function PreviewInner({
                 </button>
               </>
             )}
-          </div>
 
-          <Filmstrip
-            slides={slides}
-            index={index}
-            natural={natural}
-            fit={fit}
-            openCountBySlideKey={openCountBySlideKey}
-            onGo={go}
-          />
+            {/* Bottom edge: the strip of screenshots slides up over the
+                screenshot while the mouse is there. */}
+            {slides.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  data-testid="strip-handle"
+                  onClick={showStrip}
+                  title="Screenshots (move the mouse to the bottom edge)"
+                  className={cn(
+                    "absolute bottom-1.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-[11px] text-slate-200 shadow-lg backdrop-blur transition-opacity hover:bg-black/75",
+                    stripShown && "pointer-events-none opacity-0",
+                  )}
+                >
+                  <ChevronUp className="size-3.5" />
+                  {index + 1} / {slides.length} · Screenshots
+                </button>
+                <div
+                  ref={dockRef}
+                  data-testid="filmstrip-dock"
+                  data-shown={stripShown}
+                  onFocus={showStrip}
+                  onBlur={hideStripSoon}
+                  className={cn(
+                    "absolute inset-x-0 bottom-0 z-20 transition-[transform,opacity] duration-200 ease-out",
+                    stripShown
+                      ? "translate-y-0 opacity-100"
+                      : "pointer-events-none translate-y-full opacity-0",
+                  )}
+                >
+                  <Filmstrip
+                    slides={slides}
+                    index={index}
+                    natural={natural}
+                    view={view}
+                    openCountBySlideKey={openCountBySlideKey}
+                    onGo={go}
+                  />
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         <div ref={panelRef}>
@@ -831,14 +1039,14 @@ function Filmstrip({
   slides,
   index,
   natural,
-  fit,
+  view,
   openCountBySlideKey,
   onGo,
 }: {
   slides: Slide[];
   index: number;
   natural: { w: number; h: number } | null;
-  fit: boolean;
+  view: View;
   openCountBySlideKey: Map<string, number>;
   onGo: (i: number) => void;
 }) {
@@ -868,7 +1076,7 @@ function Filmstrip({
   });
 
   return (
-    <div className="shrink-0 border-t border-white/10 bg-slate-950/90 text-slate-300">
+    <div className="border-t border-white/10 bg-slate-950/90 text-slate-300 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur">
       <div className="flex items-center gap-3 px-4 pt-1.5 text-[11px]">
         <span className="text-slate-400">
           {index + 1} / {slides.length}
@@ -876,12 +1084,16 @@ function Filmstrip({
         {natural && (
           <span className="text-slate-500" data-testid="image-size">
             {natural.w} × {natural.h} px ·{" "}
-            {fit ? "fitted to screen (Z for actual size)" : "actual size (Z to fit)"}
+            {view.mode === "fit"
+              ? "fitted to screen (click to zoom, Z for actual size)"
+              : view.mode === "zoom"
+                ? `zoomed ${Math.round(view.scale * 100)}% (click to fit)`
+                : "actual size (Z to fit)"}
           </span>
         )}
         <span className="ml-auto hidden text-slate-500 lg:inline">
-          ← → screenshots · Shift + ← → test cases · mouse to the right edge for observations · F
-          full screen · Esc close
+          ← → screenshots · Shift + ← → test cases · click to zoom · mouse to the right edge for
+          observations · F full screen · Esc close
         </span>
       </div>
       <div
@@ -951,9 +1163,10 @@ function KeyHelp({ onClose }: { onClose: () => void }) {
     ["O", "Open or close observations"],
     ["N", "Add an observation on this screenshot"],
     ["Ctrl + Enter", "Save the observation or remark"],
+    ["Click", "Zoom in on that spot; drag to move; click again to fit"],
     ["Z", "Actual size / fit to screen"],
     ["F", "Full screen"],
-    ["Esc", "Close the observations, then the preview"],
+    ["Esc", "Close the observations, then the zoom, then the preview"],
   ];
   return (
     <div className="absolute right-3 top-12 z-50 w-80 rounded-lg border bg-popover p-3 text-popover-foreground shadow-xl">
