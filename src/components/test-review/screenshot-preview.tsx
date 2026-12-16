@@ -116,6 +116,24 @@ export interface ScreenshotPreviewProps {
 
 // How long the window waits after the mouse leaves before sliding away.
 const PANEL_CLOSE_DELAY_MS = 350;
+// The observations window's width: dragged by its left edge, remembered.
+const PANEL_DEFAULT_W = 432;
+const PANEL_MIN_W = 320;
+/** Never wider than this share of the window. */
+const PANEL_MAX_SHARE = 0.7;
+/** Pinned, it sits beside the screenshot if that leaves the screenshot this much. */
+const PANEL_DOCK_MIN_STAGE_W = 360;
+const PANEL_W_KEY = "kpisavvy:observation-panel-width";
+
+function readPanelWidth(): number {
+  if (typeof window === "undefined") return PANEL_DEFAULT_W;
+  try {
+    const n = Number(window.localStorage.getItem(PANEL_W_KEY));
+    return Number.isFinite(n) && n >= PANEL_MIN_W ? n : PANEL_DEFAULT_W;
+  } catch {
+    return PANEL_DEFAULT_W;
+  }
+}
 
 function toReviewTestCases(groups: PreviewGroup[]): {
   testCases: ReviewTestCase[];
@@ -263,6 +281,11 @@ function PreviewInner({
   // (pinned, so it stays while the person looks at the screenshot).
   const [panelOpen, setPanelOpen] = useState(!!focusObservationId);
   const [pinned, setPinned] = useState(!!focusObservationId);
+  const [panelWidth, setPanelWidth] = useState(readPanelWidth);
+  const [resizingPanel, setResizingPanel] = useState(false);
+  const [viewportW, setViewportW] = useState(() =>
+    typeof window === "undefined" ? 1600 : window.innerWidth,
+  );
   const [composing, setComposing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [fullscreen, setFullscreen] = useState(false);
@@ -332,6 +355,30 @@ function PreviewInner({
     }, PANEL_CLOSE_DELAY_MS);
   };
   useEffect(() => cancelClose, []);
+
+  // Observations window width, kept within limits for this window size.
+  useEffect(() => {
+    const onResize = () => setViewportW(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const maxPanelW = Math.max(PANEL_MIN_W, Math.round(viewportW * PANEL_MAX_SHARE));
+  const shownPanelW = Math.min(Math.max(panelWidth, PANEL_MIN_W), maxPanelW);
+  const resizePanel = (w: number) =>
+    setPanelWidth(Math.round(Math.min(Math.max(w, PANEL_MIN_W), maxPanelW)));
+  useEffect(() => {
+    if (resizingPanel) return;
+    try {
+      window.localStorage.setItem(PANEL_W_KEY, String(panelWidth));
+    } catch {
+      // Private mode etc.: the width just isn't remembered.
+    }
+  }, [panelWidth, resizingPanel]);
+  // Pinned open (clicked, O, N, or opened on an observation): the window
+  // sits beside the screenshot, which shrinks to fit the rest, same shape.
+  // Opened by hovering the edge: it slides over the screenshot instead, so
+  // the screenshot doesn't jump about whenever the mouse brushes the edge.
+  const docked = panelOpen && pinned && viewportW - shownPanelW >= PANEL_DOCK_MIN_STAGE_W;
 
   const showStrip = () => {
     if (stripTimer.current) clearTimeout(stripTimer.current);
@@ -680,7 +727,15 @@ function PreviewInner({
 
       {/* ── Screenshot + strip, with the observations window over them ── */}
       <div className="relative flex min-h-0 flex-1 overflow-clip">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          data-testid="stage-column"
+          data-docked={docked}
+          className={cn(
+            "flex min-w-0 flex-1 flex-col",
+            !resizingPanel && "transition-[margin] duration-200 ease-out",
+          )}
+          style={{ marginRight: docked ? shownPanelW : 0 }}
+        >
           <div ref={stageAreaRef} className="relative min-h-0 flex-1">
             <div
               ref={stageRef}
@@ -922,6 +977,10 @@ function PreviewInner({
             focusId={focusObservationId}
             pinned={pinned}
             onTogglePin={() => setPinned((v) => !v)}
+            width={shownPanelW}
+            onResize={resizePanel}
+            onResizing={setResizingPanel}
+            onResetWidth={() => resizePanel(PANEL_DEFAULT_W)}
             onClose={closePanel}
             onMouseEnter={cancelClose}
             onMouseLeave={scheduleClose}

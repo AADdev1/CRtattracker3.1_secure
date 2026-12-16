@@ -90,6 +90,11 @@ export interface ObservationPanelProps {
   focusId?: string | null;
   pinned: boolean;
   onTogglePin: () => void;
+  /** Width in px; the left edge drags to change it. */
+  width: number;
+  onResize: (width: number) => void;
+  onResizing: (resizing: boolean) => void;
+  onResetWidth: () => void;
   onClose: () => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
@@ -152,6 +157,14 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
       if (el)
         listEl.scrollTop += el.getBoundingClientRect().top - listEl.getBoundingClientRect().top - 8;
     }, [focusId, ready]);
+    // Dragging the left edge sets the width.
+    const asideRef = useRef<HTMLElement>(null);
+    const dragging = useRef(false);
+    const endDrag = () => {
+      if (!dragging.current) return;
+      dragging.current = false;
+      props.onResizing(false);
+    };
     const toggle = (id: string) =>
       setExpanded((prev) => {
         const next = new Set(prev);
@@ -173,6 +186,8 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
 
     return (
       <aside
+        ref={asideRef}
+        style={{ width: props.width }}
         aria-label="Observations"
         data-testid="observation-panel"
         data-open={open}
@@ -180,10 +195,44 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
         onMouseEnter={props.onMouseEnter}
         onMouseLeave={props.onMouseLeave}
         className={cn(
-          "absolute inset-y-0 right-0 z-30 flex w-[27rem] max-w-[92vw] flex-col border-l bg-background text-foreground shadow-2xl transition-transform duration-200 ease-out",
+          "absolute inset-y-0 right-0 z-30 flex max-w-[92vw] flex-col border-l bg-background text-foreground shadow-2xl transition-transform duration-200 ease-out",
           open ? "translate-x-0" : "translate-x-full",
         )}
       >
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the observations window"
+          aria-valuenow={props.width}
+          tabIndex={open ? 0 : -1}
+          data-testid="panel-resize"
+          title="Drag to resize · double-click for the usual width"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragging.current = true;
+            props.onResizing(true);
+          }}
+          onPointerMove={(e) => {
+            if (!dragging.current || !asideRef.current) return;
+            props.onResize(asideRef.current.getBoundingClientRect().right - e.clientX);
+          }}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+          onDoubleClick={props.onResetWidth}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            // Handled here: the preview doesn't also step screenshots.
+            e.preventDefault();
+            props.onResize(props.width + (e.key === "ArrowLeft" ? 24 : -24));
+          }}
+          className="group absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize touch-none outline-none"
+        >
+          <div className="mx-auto h-full w-0.5 transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary group-active:bg-primary" />
+          <div className="absolute left-1/2 top-1/2 h-10 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-border transition-colors group-hover:bg-primary group-active:bg-primary" />
+        </div>
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">Observations</div>
