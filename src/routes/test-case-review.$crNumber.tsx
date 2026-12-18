@@ -246,7 +246,8 @@ function TestCaseReviewPage() {
               </>
             )}
             <Button asChild variant="outline">
-              <Link to="/test-case-upload">
+              {/* Back to this CR in My Testing Bucket. */}
+              <Link to="/test-case-upload" search={{ crNumber }}>
                 <ArrowLeft /> Back
               </Link>
             </Button>

@@ -157,7 +157,7 @@ const SCREENS: ScreenRow[] = [
   {
     name: "My Testing Bucket",
     route: "/test-case-upload",
-    description: "A Tester's bucket: every CR assigned to them or claimed by them, with test case status, screenshot count and open observations. Upload test cases, submit for approval, upload results and open the testing view from here.",
+    description: "A Tester's one testing screen: every CR assigned to them or claimed by them, with test case status, Tested, UAT sign-off, screenshot count and open observations. Picking a CR shows its test cases, screenshots and observations underneath (the Test Results view, with a card even for test cases that have no screenshot yet), with its actions: upload test cases, submit for approval, upload screenshots, submit each test case for evaluation. Admin gets the plain upload table.",
     flag: "Release 2 · testing",
     admin: { level: "full", note: "Sees every CR regardless of tester assignment, and can upload/submit for any of them — the one unscoped exception, for oversight." },
     pmo: { level: "none" },
@@ -218,7 +218,7 @@ const SCREENS: ScreenRow[] = [
     pmo: { level: "view", note: "Every CR's screenshots, read-only." },
     itpm: { level: "view", note: "Every CR's screenshots, read-only." },
     ba: { level: "view", note: "Every CR's screenshots, read-only." },
-    tester: { level: "scoped", note: "Uploads screenshots for approved test cases only on CRs in their own bucket, and views every CR's screenshots." },
+    tester: { level: "scoped", note: "Sees this inside My Testing Bucket instead: the menu link is hidden, and Test Results links take them there on the same CR. Uploads screenshots for approved test cases only on CRs in their own bucket, and can view any other CR's screenshots (“View another CR”)." },
     businessUser: { level: "view", note: "Only CRs whose application is on their spoc_applications list — the CR picker, test cases and screenshots are all filtered server-side." },
   },
   {

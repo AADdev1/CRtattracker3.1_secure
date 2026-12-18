@@ -121,7 +121,15 @@ const nav = [
   // extra requires* gate. Upload itself is restricted to Tester/Admin
   // inside test-result-screenshots.functions.ts and on the CR detail /
   // Test Case Review pages, not here.
-  { to: "/test-result-screenshots", label: "Test Results", icon: Images, feature: "testing" },
+  // Testers see the same results inside My Testing Bucket, under their CR
+  // list, so they don't get a second link (Test Results sends them there).
+  {
+    to: "/test-result-screenshots",
+    label: "Test Results",
+    icon: Images,
+    hiddenForTester: true,
+    feature: "testing",
+  },
   {
     to: "/kpis",
     label: "KPI Configuration",

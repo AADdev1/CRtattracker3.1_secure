@@ -14,6 +14,7 @@ export function MultiSelectFilter({
   options,
   placeholder,
   triggerClassName = "w-48",
+  summary,
 }: {
   label: string;
   values: string[];
@@ -21,6 +22,8 @@ export function MultiSelectFilter({
   options: { v: string; l: string }[];
   placeholder: string;
   triggerClassName?: string;
+  /** Shown on the button in place of "N selected", e.g. "All test cases". */
+  summary?: string;
 }) {
   const toggle = (v: string) => {
     onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
@@ -32,7 +35,7 @@ export function MultiSelectFilter({
         <PopoverTrigger asChild>
           <Button variant="outline" className={`justify-between font-normal ${triggerClassName}`}>
             <span className="truncate">
-              {values.length === 0 ? placeholder : `${values.length} selected`}
+              {values.length === 0 ? placeholder : (summary ?? `${values.length} selected`)}
             </span>
             <ChevronDown className="size-4 opacity-50 shrink-0" />
           </Button>
