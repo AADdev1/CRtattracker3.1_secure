@@ -54,6 +54,7 @@ export function CrResults({
   onTestCaseIdsChange,
   onShotChange,
   filterLeading,
+  filterActions,
   showTestCasesWithoutScreenshots = false,
   canUploadScreenshots = false,
 }: {
@@ -67,6 +68,8 @@ export function CrResults({
   onShotChange: (shot: string | undefined) => void;
   /** Shown first in the filter bar, e.g. the CR picker. */
   filterLeading?: ReactNode;
+  /** Shown last in the filter bar, e.g. the bucket's Upload screenshots. */
+  filterActions?: ReactNode;
   /** A card for test cases with no screenshots yet too (My Testing Bucket). */
   showTestCasesWithoutScreenshots?: boolean;
   /** Upload screenshots from each test case's card (the CR's Tester). */
@@ -141,8 +144,9 @@ export function CrResults({
     qc.invalidateQueries({ queryKey: ["test-result-screenshots", crNumber] });
     // Submitting / signing off changes the test case rows (and the counts).
     qc.invalidateQueries({ queryKey: ["test-cases-for-result-filter", crNumber] });
-    // My Testing Bucket's CR table shows the same counts.
+    // My Testing Bucket's CRs and the test case list show the same results.
     qc.invalidateQueries({ queryKey: ["test-case-upload-crs"] });
+    qc.invalidateQueries({ queryKey: ["test-case-review", crNumber] });
   }, [qc, crNumber]);
   const testCaseById = useMemo(
     () => new Map((testCasesQuery.data ?? []).map((t) => [t.id, t])),
@@ -279,6 +283,11 @@ export function CrResults({
                   {countLine(signedOffCount, allTestCases.length)}
                 </div>
               </div>
+            </div>
+          )}
+          {filterActions && (
+            <div className={`flex items-end gap-2 ${allTestCases.length > 0 ? "" : "ml-auto"}`}>
+              {filterActions}
             </div>
           )}
         </CardContent>

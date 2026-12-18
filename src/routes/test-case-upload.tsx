@@ -1,10 +1,12 @@
 // My Testing Bucket (Test Case Upload for Admin). For a Tester it is the
-// one testing screen: their CRs on top, and the chosen CR's test cases,
-// screenshots and observations below it (CrResults, the same view as
-// Test Results), with the CR's upload / submit actions.
+// one testing screen: a slim strip per CR with "Test cases" and "Test
+// results". Either opens right under the strip — the CR's test case list
+// (TestCaseList, also its own page) with upload / submit, or its test
+// results (CrResults, the same view as Test Results) with screenshots,
+// observations and Submit for evaluation. Admin keeps the upload table.
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent } from "@/components/ui/card";
@@ -34,7 +36,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import {
+  Search,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  ListChecks,
+  Images,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAppUser } from "@/lib/app-user";
 import { FEATURES } from "@/lib/release-config";
@@ -50,13 +60,18 @@ import {
   type ScreenshotUploadResult,
 } from "@/lib/test-result-screenshots.functions";
 import { ALL_TEST_CASES, CrResults } from "@/components/test-review/cr-results";
+import { TestCaseList } from "@/components/test-review/test-case-list";
+
+type CrView = "cases" | "results";
 
 export const Route = createFileRoute("/test-case-upload")({
   head: () => ({ meta: [{ title: "Test Case Upload · Kpisavvy" }] }),
-  // The Tester's chosen CR and, within it, the same test case filter and
-  // preview screenshot as Test Results.
+  // The Tester's open CR and which of its views is open; within the test
+  // results, the same test case filter and preview screenshot as Test
+  // Results (links from there carry them over).
   validateSearch: z.object({
     crNumber: z.string().optional(),
+    view: z.enum(["cases", "results"]).optional(),
     testCaseIds: z.array(z.string()).optional(),
     shot: z.string().optional(),
   }).parse,
@@ -79,6 +94,8 @@ function testedPct(tested: number, total: number): string {
   return `${tested}/${total} (${Math.round((tested / total) * 100)}%)`;
 }
 
+type BucketCr = Awaited<ReturnType<typeof listAllCrsForTesting>>[number];
+
 function TestCaseUploadPage() {
   const navigate = useNavigate();
   const { isAdmin, role, isLoading: userLoading } = useAppUser();
@@ -97,9 +114,6 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
   const qc = useQueryClient();
   const search = Route.useSearch();
   const navigate = useNavigate();
-  // A Tester gets their CR list and the chosen CR's results on one screen;
-  // Admin keeps the plain upload table for every CR.
-  const merged = !isAdmin;
   const [q, setQ] = useState("");
   const [uploadTarget, setUploadTarget] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -138,12 +152,19 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
     queryFn: () => listAllCrsForTesting(),
   });
 
+  // A new or replaced set of test cases shows everywhere the CR's test
+  // cases do: the bucket, the test case list and the test results.
+  function refreshCr(crNumber: string) {
+    qc.invalidateQueries({ queryKey: ["test-case-upload-crs"] });
+    qc.invalidateQueries({ queryKey: ["test-case-review", crNumber] });
+    qc.invalidateQueries({ queryKey: ["test-cases-for-result-filter", crNumber] });
+    qc.invalidateQueries({ queryKey: ["test-result-screenshots", crNumber] });
+  }
+
   const upload = useMutation({
     mutationFn: (v: { crNumber: string; file: File }) => uploadTestCaseExcel(v.crNumber, v.file),
     onSuccess: (result, v) => {
-      qc.invalidateQueries({ queryKey: ["test-case-upload-crs"] });
-      qc.invalidateQueries({ queryKey: ["test-cases-for-result-filter", v.crNumber] });
-      qc.invalidateQueries({ queryKey: ["test-result-screenshots", v.crNumber] });
+      refreshCr(v.crNumber);
       toast.success(`Uploaded ${result.count} test case(s).`);
       setUploadTarget(null);
       setSelectedFile(null);
@@ -154,75 +175,13 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
   const submit = useMutation({
     mutationFn: (crNumber: string) => submitTestCases({ data: { crNumber } }),
     onSuccess: (_r, crNumber) => {
-      qc.invalidateQueries({ queryKey: ["test-case-upload-crs"] });
-      qc.invalidateQueries({ queryKey: ["test-cases-for-result-filter", crNumber] });
+      refreshCr(crNumber);
       toast.success("Submitted for approval.");
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)),
   });
 
-  // Every CR the Tester can look at, for "View another CR" (ones that left
-  // the bucket, e.g. finished and waiting for the BA's sign-off).
-  const allCrs = useQuery({
-    queryKey: ["test-result-crs"],
-    queryFn: () => listCrsForTestResults(),
-    enabled: merged,
-  });
-
   const bucket = (crs.data ?? []).filter((c) => !c.is_dropped);
-  const selectedCr = merged ? (search.crNumber ?? null) : null;
-  const selectedInBucket = bucket.find((c) => c.cr_number === selectedCr) ?? null;
-  const bucketNumbers = new Set(bucket.map((c) => c.cr_number));
-  const otherCrs = (allCrs.data ?? []).filter((c) => !bucketNumbers.has(c.cr_number));
-  const selectedTitle =
-    selectedInBucket?.title ??
-    (allCrs.data ?? []).find((c) => c.cr_number === selectedCr)?.title ??
-    null;
-
-  // One CR in the bucket: open it straight away.
-  const onlyCr = merged && crs.isSuccess && bucket.length === 1 ? bucket[0].cr_number : null;
-  useEffect(() => {
-    if (onlyCr && !search.crNumber)
-      void navigate({ to: "/test-case-upload", search: { crNumber: onlyCr }, replace: true });
-  }, [onlyCr, search.crNumber, navigate]);
-
-  // Picking a CR in the table brings its results into view. They are still
-  // loading at that point, so it keeps the section at the top while it
-  // grows, for a few seconds or until the user scrolls themselves.
-  const resultsRef = useRef<HTMLDivElement>(null);
-  const scrollUntil = useRef(0);
-  useEffect(() => {
-    const el = resultsRef.current;
-    if (!el || !selectedCr || Date.now() > scrollUntil.current) return;
-    const go = () => {
-      if (Date.now() <= scrollUntil.current)
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-    const stop = () => {
-      scrollUntil.current = 0;
-    };
-    go();
-    const ro = new ResizeObserver(go);
-    ro.observe(el);
-    window.addEventListener("wheel", stop, { passive: true });
-    window.addEventListener("touchstart", stop, { passive: true });
-    window.addEventListener("keydown", stop);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchstart", stop);
-      window.removeEventListener("keydown", stop);
-    };
-  }, [selectedCr]);
-  function selectCr(crNumber: string) {
-    scrollUntil.current = Date.now() + 3000;
-    if (crNumber === selectedCr) {
-      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    void navigate({ to: "/test-case-upload", search: { crNumber } });
-  }
-
   const filtered = bucket.filter((c) => {
     if (!q) return true;
     const t = q.toLowerCase();
@@ -246,249 +205,37 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
         description={
           isAdmin
             ? "Upload test cases (Excel) for any CR. Every upload replaces the CR's current set outright — there's no version history. Once you're happy with what's uploaded, submit it for approval."
-            : "Your CRs — assigned to you, or claimed from CR Allocation. Pick one to upload its test cases and screenshots, see the observations, and submit each test case for evaluation. A CR stays here until every test case has a result and every observation is closed."
+            : "Your CRs — assigned to you, or claimed from CR Allocation. Open a CR's Test cases to upload them and record results, or its Test results to upload screenshots, see the observations and submit each test case for evaluation. A CR stays here until every test case has a result and every observation is closed."
         }
       />
       <PageBody>
-        <Card>
-          <CardContent className="p-4 flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search CRs…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            {merged && otherCrs.length > 0 && (
-              <div className="ml-auto">
-                <Select
-                  value={selectedCr && !selectedInBucket ? selectedCr : ""}
-                  onValueChange={(v) => v && selectCr(v)}
-                >
-                  <SelectTrigger className="w-64" data-testid="bucket-other-cr">
-                    <SelectValue placeholder="View another CR…" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {otherCrs.map((cr) => (
-                      <SelectItem key={cr.cr_number} value={cr.cr_number}>
-                        {cr.cr_number}
-                        {cr.title ? ` — ${cr.title}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>CR Number</TableHead>
-                  <TableHead>Application</TableHead>
-                  <TableHead>BA</TableHead>
-                  <TableHead>ITPM</TableHead>
-                  {isAdmin && <TableHead>Tester</TableHead>}
-                  <TableHead>Current Status</TableHead>
-                  <TableHead>Test Case Status</TableHead>
-                  <TableHead>Tested</TableHead>
-                  <TableHead>UAT Sign-off</TableHead>
-                  <TableHead>Screenshots</TableHead>
-                  <TableHead>Open Observations</TableHead>
-                  <TableHead>Uploaded By</TableHead>
-                  <TableHead>Last Submission</TableHead>
-                  {!merged && <TableHead className="text-right">Actions</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((c) => {
-                  const uploadEligible = UPLOAD_ELIGIBLE_STATUSES.has(c.testCaseStatus);
-                  const submitEligible = c.testCaseStatus === "Pending" && c.testCaseCount > 0;
-                  const selected = c.cr_number === selectedCr;
-                  return (
-                    <TableRow
-                      key={c.cr_number}
-                      data-testid="bucket-row"
-                      data-cr={c.cr_number}
-                      data-selected={selected || undefined}
-                      aria-selected={merged ? selected : undefined}
-                      onClick={merged ? () => selectCr(c.cr_number) : undefined}
-                      className={cn(
-                        c.hasNeedsRetest && "bg-[color:var(--kpi-amber-bg)]",
-                        merged && "cursor-pointer",
-                        selected &&
-                          "bg-primary/10 hover:bg-primary/10 shadow-[inset_3px_0_0_var(--color-primary)]",
-                      )}
-                    >
-                      <TableCell className="font-medium">
-                        <span className="inline-flex items-center gap-1.5">
-                          {c.hasNeedsRetest && (
-                            <AlertTriangle
-                              className="size-3.5 text-[color:var(--kpi-amber)]"
-                              aria-label="Needs retest — a referenced defect was resolved"
-                            />
-                          )}
-                          {merged ? (
-                            <button
-                              type="button"
-                              className="font-medium text-primary hover:underline"
-                              title={`Open ${c.cr_number}`}
-                            >
-                              {c.cr_number}
-                            </button>
-                          ) : (
-                            c.cr_number
-                          )}
-                        </span>
-                      </TableCell>
-                      <TableCell>{c.application}</TableCell>
-                      <TableCell>{c.ba ?? "—"}</TableCell>
-                      <TableCell>{c.itpm ?? "—"}</TableCell>
-                      {isAdmin && <TableCell>{c.tester ?? "—"}</TableCell>}
-                      <TableCell className="text-xs text-muted-foreground">
-                        {c.workflow_status}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusBadgeVariant(c.testCaseStatus)}>
-                          {c.testCaseStatus}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">
-                        {testedPct(c.testedCount, c.testCaseCount)}
-                      </TableCell>
-                      <TableCell
-                        className="tabular-nums text-muted-foreground"
-                        data-testid="bucket-uat-signoff"
-                      >
-                        {testedPct(c.signedOffCount, c.testCaseCount)}
-                      </TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">
-                        {c.screenshotCount}
-                      </TableCell>
-                      <TableCell>
-                        {c.openObservationCount > 0 ? (
-                          <Badge variant="destructive">{c.openObservationCount}</Badge>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{c.uploadedBy ?? "—"}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {fmt(c.lastUploadedDate)}
-                      </TableCell>
-                      {!merged && (
-                        <TableCell className="text-right space-x-2 whitespace-nowrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={!uploadEligible}
-                            onClick={() => setUploadTarget(c.cr_number)}
-                          >
-                            Upload
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={!submitEligible || submit.isPending}
-                            onClick={() => submit.mutate(c.cr_number)}
-                          >
-                            Submit
-                          </Button>
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link
-                              to="/test-case-review/$crNumber"
-                              params={{ crNumber: c.cr_number }}
-                            >
-                              View Status
-                            </Link>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={c.testCaseStatus !== "Approved"}
-                            title={
-                              c.testCaseStatus !== "Approved"
-                                ? "Test cases must be Approved before uploading result screenshots"
-                                : undefined
-                            }
-                            onClick={() => setResultsTarget(c.cr_number)}
-                          >
-                            Upload Test Results
-                          </Button>
-                          <Button size="sm" variant="ghost" asChild>
-                            <Link to="/test-result-screenshots" search={{ crNumber: c.cr_number }}>
-                              View Results
-                            </Link>
-                          </Button>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  );
-                })}
-                {filtered.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={isAdmin ? 14 : 12}
-                      className="text-center py-12 text-muted-foreground"
-                    >
-                      {isAdmin
-                        ? "No CRs."
-                        : "Nothing in your bucket yet — claim a CR from CR Allocation, or ask an ITPM or PMO to assign one."}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
-        {merged && !selectedCr && bucket.length > 1 && (
-          <Card>
-            <CardContent className="p-10 text-center text-muted-foreground">
-              Pick a CR above to see its test cases and screenshots.
-            </CardContent>
-          </Card>
-        )}
-
-        {merged && selectedCr && (
-          <div ref={resultsRef} className="space-y-6 scroll-mt-4" data-testid="bucket-cr-section">
-            <CrActions
-              crNumber={selectedCr}
-              title={selectedTitle}
-              cr={selectedInBucket}
-              submitting={submit.isPending}
-              onUploadTestCases={() => setUploadTarget(selectedCr)}
-              onSubmit={() => submit.mutate(selectedCr)}
-              onUploadScreenshots={() => setResultsTarget(selectedCr)}
-            />
-            <CrResults
-              key={selectedCr}
-              crNumber={selectedCr}
-              crTitle={selectedTitle}
-              testCaseIds={search.testCaseIds?.length ? search.testCaseIds : [ALL_TEST_CASES]}
-              shot={search.shot ?? null}
-              onTestCaseIdsChange={(ids) =>
-                navigate({
-                  to: "/test-case-upload",
-                  search: { crNumber: selectedCr, testCaseIds: ids },
-                  replace: true,
-                })
-              }
-              onShotChange={(shot) =>
-                navigate({
-                  to: "/test-case-upload",
-                  search: (prev) => ({ ...prev, shot }),
-                  replace: true,
-                })
-              }
-              showTestCasesWithoutScreenshots
-              canUploadScreenshots={!!selectedInBucket}
-            />
-          </div>
+        {isAdmin ? (
+          <AdminTable
+            crs={filtered}
+            q={q}
+            setQ={setQ}
+            submitting={submit.isPending}
+            onUpload={setUploadTarget}
+            onSubmit={(cr) => submit.mutate(cr)}
+            onUploadResults={setResultsTarget}
+          />
+        ) : (
+          <TesterStrips
+            bucket={bucket}
+            filtered={filtered}
+            loading={crs.isLoading}
+            q={q}
+            setQ={setQ}
+            crNumber={search.crNumber ?? null}
+            view={search.crNumber ? (search.view ?? "results") : null}
+            testCaseIds={search.testCaseIds}
+            shot={search.shot ?? null}
+            navigate={(s) => void navigate({ to: "/test-case-upload", ...s })}
+            submitting={submit.isPending}
+            onUploadTestCases={setUploadTarget}
+            onSubmit={(cr) => submit.mutate(cr)}
+            onUploadScreenshots={setResultsTarget}
+          />
         )}
       </PageBody>
 
@@ -572,115 +319,475 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-type BucketCr = Awaited<ReturnType<typeof listAllCrsForTesting>>[number];
+function SearchBox({
+  q,
+  setQ,
+  children,
+}: {
+  q: string;
+  setQ: (q: string) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <Card>
+      <CardContent className="p-4 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search CRs…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
 
-/** The chosen CR's heading and its actions, above its results. */
-function CrActions({
+/** Admin: every CR, with the upload / submit actions per row. */
+function AdminTable({
+  crs,
+  q,
+  setQ,
+  submitting,
+  onUpload,
+  onSubmit,
+  onUploadResults,
+}: {
+  crs: BucketCr[];
+  q: string;
+  setQ: (q: string) => void;
+  submitting: boolean;
+  onUpload: (cr: string) => void;
+  onSubmit: (cr: string) => void;
+  onUploadResults: (cr: string) => void;
+}) {
+  return (
+    <>
+      <SearchBox q={q} setQ={setQ} />
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>CR Number</TableHead>
+                <TableHead>Application</TableHead>
+                <TableHead>BA</TableHead>
+                <TableHead>ITPM</TableHead>
+                <TableHead>Tester</TableHead>
+                <TableHead>Current Status</TableHead>
+                <TableHead>Test Case Status</TableHead>
+                <TableHead>Tested</TableHead>
+                <TableHead>UAT Sign-off</TableHead>
+                <TableHead>Screenshots</TableHead>
+                <TableHead>Open Observations</TableHead>
+                <TableHead>Uploaded By</TableHead>
+                <TableHead>Last Submission</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {crs.map((c) => {
+                const uploadEligible = UPLOAD_ELIGIBLE_STATUSES.has(c.testCaseStatus);
+                const submitEligible = c.testCaseStatus === "Pending" && c.testCaseCount > 0;
+                return (
+                  <TableRow
+                    key={c.cr_number}
+                    className={c.hasNeedsRetest ? "bg-[color:var(--kpi-amber-bg)]" : undefined}
+                  >
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        {c.hasNeedsRetest && (
+                          <AlertTriangle
+                            className="size-3.5 text-[color:var(--kpi-amber)]"
+                            aria-label="Needs retest — a referenced defect was resolved"
+                          />
+                        )}
+                        {c.cr_number}
+                      </span>
+                    </TableCell>
+                    <TableCell>{c.application}</TableCell>
+                    <TableCell>{c.ba ?? "—"}</TableCell>
+                    <TableCell>{c.itpm ?? "—"}</TableCell>
+                    <TableCell>{c.tester ?? "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {c.workflow_status}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={statusBadgeVariant(c.testCaseStatus)}>
+                        {c.testCaseStatus}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {testedPct(c.testedCount, c.testCaseCount)}
+                    </TableCell>
+                    <TableCell
+                      className="tabular-nums text-muted-foreground"
+                      data-testid="bucket-uat-signoff"
+                    >
+                      {testedPct(c.signedOffCount, c.testCaseCount)}
+                    </TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {c.screenshotCount}
+                    </TableCell>
+                    <TableCell>
+                      {c.openObservationCount > 0 ? (
+                        <Badge variant="destructive">{c.openObservationCount}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">0</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{c.uploadedBy ?? "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {fmt(c.lastUploadedDate)}
+                    </TableCell>
+                    <TableCell className="text-right space-x-2 whitespace-nowrap">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!uploadEligible}
+                        onClick={() => onUpload(c.cr_number)}
+                      >
+                        Upload
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!submitEligible || submitting}
+                        onClick={() => onSubmit(c.cr_number)}
+                      >
+                        Submit
+                      </Button>
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to="/test-case-review/$crNumber" params={{ crNumber: c.cr_number }}>
+                          View Status
+                        </Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={c.testCaseStatus !== "Approved"}
+                        title={
+                          c.testCaseStatus !== "Approved"
+                            ? "Test cases must be Approved before uploading result screenshots"
+                            : undefined
+                        }
+                        onClick={() => onUploadResults(c.cr_number)}
+                      >
+                        Upload Test Results
+                      </Button>
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to="/test-result-screenshots" search={{ crNumber: c.cr_number }}>
+                          View Results
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {crs.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={14} className="text-center py-12 text-muted-foreground">
+                    No CRs.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+type StripSearch = {
+  search: { crNumber?: string; view?: CrView; testCaseIds?: string[]; shot?: string };
+  replace?: boolean;
+};
+
+/**
+ * Tester: a slim strip per CR in their bucket. "Test cases" / "Test
+ * results" open that view right under the strip; pressing the open one
+ * again closes it. One CR is open at a time.
+ */
+function TesterStrips({
+  bucket,
+  filtered,
+  loading,
+  q,
+  setQ,
   crNumber,
-  title,
-  cr,
+  view,
+  testCaseIds,
+  shot,
+  navigate,
   submitting,
   onUploadTestCases,
   onSubmit,
   onUploadScreenshots,
 }: {
-  crNumber: string;
-  title: string | null;
-  /** Null when the CR isn't in the Tester's bucket: view only. */
-  cr: BucketCr | null;
+  bucket: BucketCr[];
+  filtered: BucketCr[];
+  loading: boolean;
+  q: string;
+  setQ: (q: string) => void;
+  crNumber: string | null;
+  view: CrView | null;
+  testCaseIds: string[] | undefined;
+  shot: string | null;
+  navigate: (s: StripSearch) => void;
   submitting: boolean;
-  onUploadTestCases: () => void;
-  onSubmit: () => void;
-  onUploadScreenshots: () => void;
+  onUploadTestCases: (cr: string) => void;
+  onSubmit: (cr: string) => void;
+  onUploadScreenshots: (cr: string) => void;
 }) {
-  const status = cr?.testCaseStatus ?? null;
-  const uploadEligible = !!status && UPLOAD_ELIGIBLE_STATUSES.has(status);
-  const submitEligible = status === "Pending" && (cr?.testCaseCount ?? 0) > 0;
-  return (
-    <Card data-testid="bucket-cr-actions">
-      <CardContent className="p-4 flex flex-wrap items-center gap-3">
-        <div className="min-w-0">
-          <div className="text-lg font-semibold">
-            {crNumber}
-            {title ? ` — ${title}` : ""}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {cr ? (
-              <>
-                <span>Test cases</span>
-                <Badge
-                  variant={statusBadgeVariant(cr.testCaseStatus)}
-                  data-testid="bucket-tc-status"
+  // Every CR the Tester can look at, for "View another CR" (ones that left
+  // the bucket, e.g. finished and waiting for the BA's sign-off).
+  const allCrs = useQuery({
+    queryKey: ["test-result-crs"],
+    queryFn: () => listCrsForTestResults(),
+  });
+  const bucketNumbers = new Set(bucket.map((c) => c.cr_number));
+  const otherCrs = (allCrs.data ?? []).filter((c) => !bucketNumbers.has(c.cr_number));
+  const openInBucket = bucket.find((c) => c.cr_number === crNumber) ?? null;
+  // A CR opened from "View another CR" (or a link) that isn't in the bucket:
+  // its strip goes first, view only.
+  const openOther =
+    crNumber && !openInBucket
+      ? {
+          cr_number: crNumber,
+          title: (allCrs.data ?? []).find((c) => c.cr_number === crNumber)?.title ?? null,
+        }
+      : null;
+
+  // Opening a view keeps its strip on screen: closing another CR's view
+  // above it can move it up and out of sight.
+  const scrollPending = useRef(false);
+  useEffect(() => {
+    if (!scrollPending.current || !crNumber) return;
+    scrollPending.current = false;
+    const el = document.querySelector<HTMLElement>(
+      `[data-testid="bucket-strip"][data-cr="${CSS.escape(crNumber)}"]`,
+    );
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.6)
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [crNumber, view]);
+
+  function toggle(cr: string, v: CrView) {
+    scrollPending.current = true;
+    if (cr === crNumber && v === view) navigate({ search: {} });
+    else navigate({ search: { crNumber: cr, view: v } });
+  }
+
+  function panel(cr: string, title: string | null, inBucket: BucketCr | null) {
+    if (view === "cases") {
+      const status = inBucket?.testCaseStatus ?? null;
+      const uploadEligible = !!status && UPLOAD_ELIGIBLE_STATUSES.has(status);
+      const submitEligible = status === "Pending" && (inBucket?.testCaseCount ?? 0) > 0;
+      return (
+        <TestCaseList
+          key={cr}
+          crNumber={cr}
+          embedded
+          onViewResults={(id) =>
+            navigate({ search: { crNumber: cr, view: "results", testCaseIds: [id] } })
+          }
+          toolbar={
+            inBucket && (
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!uploadEligible}
+                  title={
+                    uploadEligible
+                      ? "Upload the test case Excel (replaces the current set)"
+                      : `Test cases are ${status} — they can't be replaced now`
+                  }
+                  onClick={() => onUploadTestCases(cr)}
+                  data-testid="bucket-upload-test-cases"
                 >
-                  {cr.testCaseStatus}
-                </Badge>
-                <span>
-                  {cr.application}
-                  {cr.ba ? ` · BA ${cr.ba}` : ""}
-                </span>
-              </>
-            ) : (
-              <span data-testid="bucket-view-only">
-                Not in your bucket — you can look, but not upload or submit.
-              </span>
+                  <Upload /> Upload test cases
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!submitEligible || submitting}
+                  title={
+                    submitEligible
+                      ? "Send the uploaded test cases for approval"
+                      : status === "Pending"
+                        ? "Upload test cases first"
+                        : `Test cases are ${status}`
+                  }
+                  onClick={() => onSubmit(cr)}
+                  data-testid="bucket-submit-approval"
+                >
+                  Submit for approval
+                </Button>
+              </div>
+            )
+          }
+        />
+      );
+    }
+    const approved = inBucket?.testCaseStatus === "Approved";
+    return (
+      <CrResults
+        key={cr}
+        crNumber={cr}
+        crTitle={title}
+        testCaseIds={testCaseIds?.length ? testCaseIds : [ALL_TEST_CASES]}
+        shot={shot}
+        onTestCaseIdsChange={(ids) =>
+          navigate({
+            search: { crNumber: cr, view: "results", testCaseIds: ids },
+            replace: true,
+          })
+        }
+        onShotChange={(s) =>
+          navigate({
+            search: { crNumber: cr, view: "results", testCaseIds, shot: s },
+            replace: true,
+          })
+        }
+        filterActions={
+          inBucket && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!approved}
+              title={
+                approved
+                  ? "Upload screenshots named TC<i> (<j>), e.g. TC1 (1).jpg"
+                  : "Test cases must be Approved before uploading result screenshots"
+              }
+              onClick={() => onUploadScreenshots(cr)}
+              data-testid="bucket-upload-screenshots"
+            >
+              <Upload /> Upload screenshots
+            </Button>
+          )
+        }
+        showTestCasesWithoutScreenshots
+        canUploadScreenshots={!!inBucket}
+      />
+    );
+  }
+
+  function strip(cr: string, title: string | null, inBucket: BucketCr | null) {
+    const isOpen = cr === crNumber;
+    return (
+      <div key={cr} className="space-y-4">
+        <div
+          data-testid="bucket-strip"
+          data-cr={cr}
+          data-open={isOpen ? (view ?? undefined) : undefined}
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-4 py-3 shadow-sm",
+            isOpen && "border-primary/60 ring-1 ring-primary/30",
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {inBucket?.hasNeedsRetest && (
+              <AlertTriangle
+                className="size-4 shrink-0 text-[color:var(--kpi-amber)]"
+                aria-label="Needs retest — a referenced defect was resolved"
+              />
+            )}
+            <span className="text-base font-semibold tabular-nums" data-testid="strip-cr">
+              {cr}
+            </span>
+            {title && <span className="truncate text-sm text-muted-foreground">{title}</span>}
+            {!inBucket && (
+              <Badge variant="secondary" data-testid="bucket-view-only">
+                View only
+              </Badge>
             )}
           </div>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant={isOpen && view === "cases" ? "default" : "outline"}
+              aria-pressed={isOpen && view === "cases"}
+              onClick={() => toggle(cr, "cases")}
+              data-testid="strip-test-cases"
+            >
+              <ListChecks /> Test cases
+            </Button>
+            <Button
+              size="sm"
+              variant={isOpen && view === "results" ? "default" : "outline"}
+              aria-pressed={isOpen && view === "results"}
+              onClick={() => toggle(cr, "results")}
+              data-testid="strip-test-results"
+            >
+              <Images /> Test results
+            </Button>
+          </div>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {cr && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!uploadEligible}
-                title={
-                  uploadEligible
-                    ? "Upload the test case Excel (replaces the current set)"
-                    : `Test cases are ${status} — they can't be replaced now`
-                }
-                onClick={onUploadTestCases}
-                data-testid="bucket-upload-test-cases"
-              >
-                Upload test cases
-              </Button>
-              <Button
-                size="sm"
-                disabled={!submitEligible || submitting}
-                title={
-                  submitEligible
-                    ? "Send the uploaded test cases for approval"
-                    : status === "Pending"
-                      ? "Upload test cases first"
-                      : `Test cases are ${status}`
-                }
-                onClick={onSubmit}
-                data-testid="bucket-submit-approval"
-              >
-                Submit for approval
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={status !== "Approved"}
-                title={
-                  status === "Approved"
-                    ? "Upload screenshots named TC<i> (<j>), e.g. TC1 (1).jpg"
-                    : "Test cases must be Approved before uploading result screenshots"
-                }
-                onClick={onUploadScreenshots}
-                data-testid="bucket-upload-screenshots"
-              >
-                Upload screenshots
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" asChild>
-            <Link to="/test-case-review/$crNumber" params={{ crNumber }}>
-              Test case list
-            </Link>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        {isOpen && view && (
+          <div
+            className="space-y-6 border-l-2 border-primary/30 pl-3 sm:pl-5"
+            data-testid="bucket-cr-section"
+            data-view={view}
+          >
+            {panel(cr, title, inBucket)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <SearchBox q={q} setQ={setQ}>
+        {otherCrs.length > 0 && (
+          <div className="ml-auto">
+            <Select
+              value={openOther ? openOther.cr_number : ""}
+              onValueChange={(v) => {
+                if (!v) return;
+                scrollPending.current = true;
+                navigate({ search: { crNumber: v, view: "results" } });
+              }}
+            >
+              <SelectTrigger className="w-64" data-testid="bucket-other-cr">
+                <SelectValue placeholder="View another CR…" />
+              </SelectTrigger>
+              <SelectContent>
+                {otherCrs.map((cr) => (
+                  <SelectItem key={cr.cr_number} value={cr.cr_number}>
+                    {cr.cr_number}
+                    {cr.title ? ` — ${cr.title}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </SearchBox>
+
+      <div className="space-y-3" data-testid="bucket-strips">
+        {openOther && strip(openOther.cr_number, openOther.title, null)}
+        {filtered.map((c) => strip(c.cr_number, c.title, c))}
+        {!loading && filtered.length === 0 && !openOther && (
+          <Card>
+            <CardContent className="py-12 text-center text-muted-foreground">
+              {bucket.length === 0
+                ? "Nothing in your bucket yet — claim a CR from CR Allocation, or ask an ITPM or PMO to assign one."
+                : `No CR in your bucket matches “${q}”.`}
+            </CardContent>
+          </Card>
+        )}
+        {loading && (
+          <Card>
+            <CardContent className="py-12 text-center text-muted-foreground">Loading…</CardContent>
+          </Card>
+        )}
+      </div>
+    </>
   );
 }
