@@ -176,18 +176,23 @@ export const uploadScreenshot = createServerFn({ method: "POST" })
     const rejectNotApproved = () => {
       throw new Error("Test case must be Approved before uploading test result screenshots");
     };
+    // A signed-off test case's screenshots stay as they were.
+    const rejectSignedOff = (tcNumber: string) => {
+      throw new Error(`TC${tcNumber} is signed off: its screenshots can't be changed`);
+    };
 
     if (testCaseId) {
       // --- Test-Case-wise mode ---
       const { data: tc, error: tcErr } = await supabaseAdmin
         .from("test_cases")
-        .select("id, test_case_number, status")
+        .select("id, test_case_number, status, signed_off_at")
         .eq("id", testCaseId)
         .eq("cr_number", crNumber)
         .maybeSingle();
       if (tcErr) throw new Error(tcErr.message);
       if (!tc) throw new Error("Test case not found for this CR");
       if (tc.status !== "Approved") rejectNotApproved();
+      if (tc.signed_off_at) rejectSignedOff(tc.test_case_number);
       tcRaw = tc.test_case_number;
       tcNormalized = normalizeDigits(tcRaw);
 
@@ -210,7 +215,7 @@ export const uploadScreenshot = createServerFn({ method: "POST" })
 
       const { data: testCases, error: tcListErr } = await supabaseAdmin
         .from("test_cases")
-        .select("test_case_number, status")
+        .select("test_case_number, status, signed_off_at")
         .eq("cr_number", crNumber);
       if (tcListErr) throw new Error(tcListErr.message);
 
@@ -228,6 +233,7 @@ export const uploadScreenshot = createServerFn({ method: "POST" })
         );
       }
       if (matches[0].status !== "Approved") rejectNotApproved();
+      if (matches[0].signed_off_at) rejectSignedOff(matches[0].test_case_number);
 
       tcRaw = matches[0].test_case_number;
       tcNormalized = normalizeDigits(tcRaw);
@@ -350,9 +356,7 @@ export const uploadScreenshot = createServerFn({ method: "POST" })
 // case still return (testCaseName: null) rather than vanishing — the UI
 // surfaces these as orphaned instead of hiding them.
 export const getScreenshotsForCr = createServerFn({ method: "GET" })
-  .validator(
-    validated(z.object({ crNumber: text, testCaseIds: z.array(z.string()).optional() })),
-  )
+  .validator(validated(z.object({ crNumber: text, testCaseIds: z.array(z.string()).optional() })))
   .handler(async ({ data }) => {
     assertFeatureEnabled("testing");
     const session = await requireSessionUser();

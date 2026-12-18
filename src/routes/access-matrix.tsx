@@ -234,6 +234,18 @@ const SCREENS: ScreenRow[] = [
     businessUser: { level: "scoped", note: "On CRs of their applications: raise, reply, close and reopen (close and reopen need a remark)." },
   },
   {
+    name: "Submit for evaluation / Approve (sign off) test results",
+    route: "/test-result-screenshots",
+    description: "Per test case on Test Results and in its full-size preview. The Tester submits a test case's results for evaluation (it then counts as Tested); the BA or a Business User approves, after a confirmation, which signs the results off for good. Approve needs the results submitted and every observation on that test case closed. Signed-off test cases count toward the CR's UAT Sign-off %, and nothing on them can change any more.",
+    flag: "Release 2 · testing",
+    admin: { level: "view", note: "Sees the status and UAT Sign-off %; cannot submit or approve." },
+    pmo: { level: "view", note: "Sees the status and UAT Sign-off %; cannot submit or approve." },
+    itpm: { level: "view", note: "Sees the status and UAT Sign-off %; cannot submit or approve." },
+    ba: { level: "scoped", note: "On CRs where they're the BA: approve (sign off) submitted test cases once their observations are closed. Can raise observations before or after the Tester submits." },
+    tester: { level: "scoped", note: "On CRs assigned to them: submit a test case for evaluation once it has a screenshot (same as choosing Tested in the test case list). Can still change it until it is signed off." },
+    businessUser: { level: "scoped", note: "On CRs of their applications: approve (sign off) submitted test cases once their observations are closed. One approval, BA or Business User, is enough." },
+  },
+  {
     name: "Scrum",
     route: "/scrum",
     description: "Daily scrum board: CRs by phase, points to discuss, notes, carry-forward and AI actionables.",

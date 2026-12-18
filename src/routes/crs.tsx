@@ -19,15 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Search,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-  Pencil,
-  History,
-  Download,
-} from "lucide-react";
+import { Search, ArrowUpDown, ArrowUp, ArrowDown, Pencil, History, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,11 +29,7 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { toast } from "sonner";
 import { recalculateForCr } from "@/lib/kpi-engine";
 import { aggregateDefectStats } from "@/lib/defect-import";
@@ -108,6 +96,7 @@ function CrRepository() {
     | "open_defects"
     | "max_defect_aging"
     | "tested_pct"
+    | "uat_signoff_pct"
     | "planned_deployment_date"
     | "deployment_stage";
   const [sortKey, setSortKey] = useState<SortKey>("date_modified");
@@ -269,6 +258,11 @@ function CrRepository() {
         if (!tc || tc.testCaseCount === 0) return null;
         return tc.testedCount / tc.testCaseCount;
       }
+      case "uat_signoff_pct": {
+        const tc = testCaseCompletion.data?.get(c.cr_number);
+        if (!tc || tc.testCaseCount === 0) return null;
+        return tc.signedOffCount / tc.testCaseCount;
+      }
       case "planned_deployment_date": {
         const d = deploymentInfo.data?.get(c.cr_number)?.planned_deployment_date;
         return d ? new Date(d).getTime() : null;
@@ -311,6 +305,12 @@ function CrRepository() {
     if (!tc || tc.testCaseCount === 0) return "—";
     return `${tc.testedCount}/${tc.testCaseCount} (${Math.round((tc.testedCount / tc.testCaseCount) * 100)}%)`;
   };
+  // UAT sign-off: test cases whose results the BA / Business User signed off.
+  const uatSignoffPct = (crNumber: string) => {
+    const tc = testCaseCompletion.data?.get(crNumber);
+    if (!tc || tc.testCaseCount === 0) return "—";
+    return `${tc.signedOffCount}/${tc.testCaseCount} (${Math.round((tc.signedOffCount / tc.testCaseCount) * 100)}%)`;
+  };
 
   // Exports exactly what's on screen — the same filtered/sorted `sorted`
   // array the table renders from, in the same column order.
@@ -334,7 +334,10 @@ function CrRepository() {
         "Open Defects": ds?.openCount ?? 0,
         "Max Defect Aging": ds?.maxAgingDays ?? "",
       };
-      if (FEATURES.testing) row["Tested"] = testingPct(c.cr_number);
+      if (FEATURES.testing) {
+        row["Tested"] = testingPct(c.cr_number);
+        row["UAT Sign-off"] = uatSignoffPct(c.cr_number);
+      }
       if (FEATURES.deployment) {
         row["Planned Deployment Date"] = dep?.planned_deployment_date
           ? fmt(dep.planned_deployment_date)
@@ -502,6 +505,15 @@ function CrRepository() {
                       <SortIcon k="tested_pct" />
                     </TableHead>
                   )}
+                  {FEATURES.testing && (
+                    <TableHead
+                      className="w-32 cursor-pointer select-none text-right"
+                      onClick={() => toggleSort("uat_signoff_pct")}
+                    >
+                      UAT Sign-off
+                      <SortIcon k="uat_signoff_pct" />
+                    </TableHead>
+                  )}
                   {FEATURES.deployment && (
                     <>
                       <TableHead
@@ -576,6 +588,14 @@ function CrRepository() {
                       {FEATURES.testing && (
                         <TableCell className="text-right tabular-nums">
                           {testingPct(c.cr_number)}
+                        </TableCell>
+                      )}
+                      {FEATURES.testing && (
+                        <TableCell
+                          className="text-right tabular-nums"
+                          data-testid="crs-uat-signoff"
+                        >
+                          {uatSignoffPct(c.cr_number)}
                         </TableCell>
                       )}
                       {FEATURES.deployment && (
@@ -653,7 +673,7 @@ function CrRepository() {
                 {sorted.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={14 + (FEATURES.testing ? 1 : 0) + (FEATURES.deployment ? 2 : 0)}
+                      colSpan={14 + (FEATURES.testing ? 2 : 0) + (FEATURES.deployment ? 2 : 0)}
                       className="text-center py-12 text-muted-foreground"
                     >
                       No CRs match your filters.

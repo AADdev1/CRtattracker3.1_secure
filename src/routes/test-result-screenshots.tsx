@@ -30,6 +30,7 @@ import {
 import { listObservationsForCr } from "@/lib/observations.functions";
 import { ScreenshotPreview } from "@/components/test-review/screenshot-preview";
 import { TcObservationsPopover } from "@/components/test-review/tc-observations-popover";
+import { TcResultControls } from "@/components/test-review/tc-result-controls";
 import type { ObservationsStatus } from "@/components/test-review/observation-panel";
 
 export const Route = createFileRoute("/test-result-screenshots")({
@@ -44,7 +45,17 @@ export const Route = createFileRoute("/test-result-screenshots")({
 });
 
 const ALL_SENTINEL = "__all__";
-const NO_PERMISSIONS = { canRaise: false, canRemark: false, canClose: false };
+const NO_PERMISSIONS = {
+  canRaise: false,
+  canRemark: false,
+  canClose: false,
+  canSignOff: false,
+  canSubmit: false,
+};
+
+function countLine(n: number, total: number) {
+  return `${n}/${total} (${total ? Math.round((n / total) * 100) : 0}%)`;
+}
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -151,7 +162,13 @@ function TestResultScreenshotsPage() {
   const invalidate = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["observations", crNumber] });
     qc.invalidateQueries({ queryKey: ["test-result-screenshots", crNumber] });
+    // Submitting / signing off changes the test case rows (and the counts).
+    qc.invalidateQueries({ queryKey: ["test-cases-for-result-filter", crNumber] });
   }, [qc, crNumber]);
+  const testCaseById = useMemo(
+    () => new Map((testCasesQuery.data ?? []).map((t) => [t.id, t])),
+    [testCasesQuery.data],
+  );
 
   if (userLoading || blocked) return null;
 
@@ -164,6 +181,10 @@ function TestResultScreenshotsPage() {
     : observationsQuery.isError
       ? { state: "error", message: errorMessage(observationsQuery.error) }
       : { state: "loading" };
+  const permissions = observationsQuery.data?.permissions ?? NO_PERMISSIONS;
+  const allTestCases = testCasesQuery.data ?? [];
+  const testedCount = allTestCases.filter((t) => t.execution_status === "Tested").length;
+  const signedOffCount = allTestCases.filter((t) => t.signed_off_at).length;
   const testCaseOptions = (testCasesQuery.data ?? [])
     .slice()
     .sort((a, b) => naturalCompareTestCaseNumber(a.test_case_number, b.test_case_number))
@@ -226,6 +247,22 @@ function TestResultScreenshotsPage() {
                 triggerClassName="w-64"
               />
             )}
+            {crNumber && allTestCases.length > 0 && (
+              <div className="ml-auto flex items-end gap-5 text-sm" data-testid="results-summary">
+                <div>
+                  <div className="text-xs text-muted-foreground">Tested</div>
+                  <div className="font-medium tabular-nums" data-testid="summary-tested">
+                    {countLine(testedCount, allTestCases.length)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">UAT sign-off</div>
+                  <div className="font-medium tabular-nums" data-testid="summary-uat">
+                    {countLine(signedOffCount, allTestCases.length)}
+                  </div>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -261,14 +298,31 @@ function TestResultScreenshotsPage() {
 
         {groups.map((g) => {
           const tcObservations = observationsByTc.get(normalizeDigits(g.testCaseNumber)) ?? [];
+          const tcRow = g.testCaseId ? testCaseById.get(g.testCaseId) : undefined;
           return (
-            <Card key={g.testCaseId ?? g.testCaseNumber}>
-              <CardHeader className="flex-row items-center justify-between space-y-0">
+            <Card
+              key={g.testCaseId ?? g.testCaseNumber}
+              data-testid="tc-card"
+              data-tc={g.testCaseNumber}
+            >
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
                 <CardTitle className="text-base">
                   TC{g.testCaseNumber}
                   {g.testCaseName ? ` — ${g.testCaseName}` : ""}
                 </CardTitle>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {tcRow && (
+                    <TcResultControls
+                      tc={tcRow}
+                      openObservationCount={
+                        tcObservations.filter((o) => o.status === "Open").length
+                      }
+                      screenshotCount={g.screenshots.length}
+                      canSubmit={permissions.canSubmit}
+                      canSignOff={permissions.canSignOff}
+                      onChanged={invalidate}
+                    />
+                  )}
                   <TcObservationsPopover
                     tcLabel={`TC${g.testCaseNumber}`}
                     tcName={g.testCaseName}
@@ -359,7 +413,7 @@ function TestResultScreenshotsPage() {
           observations={observations}
           observationsStatus={observationsStatus}
           onRetryObservations={() => void observationsQuery.refetch()}
-          permissions={observationsQuery.data?.permissions ?? NO_PERMISSIONS}
+          permissions={permissions}
           isTester={role === "Tester"}
           userName={userName}
           onChanged={invalidate}

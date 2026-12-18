@@ -88,6 +88,8 @@ export interface ObservationPanelProps {
   onRetry: () => void;
   /** Start with this observation opened and scrolled into view. */
   focusId?: string | null;
+  /** Signed-off test cases (by normalized number): read-only from then on. */
+  signedOffByNorm?: Map<string, { by: string | null; at: string }>;
   pinned: boolean;
   onTogglePin: () => void;
   /** Width in px; the left edge drags to change it. */
@@ -281,6 +283,7 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
           <>
             <NewObservation
               ref={composerRef}
+              signedOff={slide ? (props.signedOffByNorm?.get(slide.tc.norm) ?? null) : null}
               crNumber={props.crNumber}
               slide={slide}
               canRaise={permissions.canRaise}
@@ -369,6 +372,7 @@ export const ObservationPanel = forwardRef<HTMLTextAreaElement, ObservationPanel
                     shotsById={props.shotsById}
                     permissions={permissions}
                     isTester={props.isTester}
+                    signedOff={props.signedOffByNorm?.has(o.test_case_number_normalized) ?? false}
                     expanded={expanded.has(o.id)}
                     onToggle={() => toggle(o.id)}
                     onJump={() => props.onJumpToObservation(o)}
@@ -423,6 +427,7 @@ const NewObservation = forwardRef<
   {
     crNumber: string;
     slide: Slide | null;
+    signedOff: { by: string | null; at: string } | null;
     canRaise: boolean;
     canRemark: boolean;
     isTester: boolean;
@@ -436,6 +441,7 @@ const NewObservation = forwardRef<
   {
     crNumber,
     slide,
+    signedOff,
     canRaise,
     canRemark,
     isTester,
@@ -468,6 +474,23 @@ const NewObservation = forwardRef<
   });
 
   if (!slide) return null;
+  if (signedOff) {
+    return (
+      <div
+        className="border-b bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
+        data-testid="tc-signed-off-note"
+      >
+        TC{slide.tc.test_case_number}'s results are signed off
+        {signedOff.by ? ` by ${signedOff.by}` : ""} on{" "}
+        {new Date(signedOff.at).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })}
+        . No more observations or remarks can be added.
+      </div>
+    );
+  }
   if (!canRaise) {
     return (
       <div className="border-b bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
@@ -605,6 +628,7 @@ function ObservationItem({
   shotsById,
   permissions,
   isTester,
+  signedOff,
   expanded,
   onToggle,
   onJump,
@@ -612,6 +636,7 @@ function ObservationItem({
   resolveShotRef,
   onChanged,
 }: {
+  signedOff: boolean;
   observation: Observation;
   here: boolean;
   showTestCase: boolean;
@@ -794,14 +819,20 @@ function ObservationItem({
               })}
             </ol>
           )}
-          <ReplyBox
-            observation={o}
-            crNumber={crNumber}
-            testCaseId={testCaseId}
-            permissions={permissions}
-            isTester={isTester}
-            onChanged={onChanged}
-          />
+          {signedOff ? (
+            <div className="mt-3 text-xs text-muted-foreground" data-testid="observation-locked">
+              {tcLabel} is signed off: this observation is read-only.
+            </div>
+          ) : (
+            <ReplyBox
+              observation={o}
+              crNumber={crNumber}
+              testCaseId={testCaseId}
+              permissions={permissions}
+              isTester={isTester}
+              onChanged={onChanged}
+            />
+          )}
         </div>
       )}
     </div>

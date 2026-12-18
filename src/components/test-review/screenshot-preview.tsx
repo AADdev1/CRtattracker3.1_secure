@@ -61,6 +61,7 @@ import {
   type ObservationsStatus,
   type ResolveShotRef,
 } from "@/components/test-review/observation-panel";
+import { TcResultControls, type ResultTestCase } from "@/components/test-review/tc-result-controls";
 
 /** How the screenshot is sized: fitted to the screen, its real pixel size
  * (Z), or zoomed in on a clicked spot (scale = screen px per image px). */
@@ -79,12 +80,8 @@ export interface PreviewGroup {
   screenshots: ReviewShot[];
 }
 
-/** The test case fields shown above the screenshot. */
-export interface PreviewTestCase {
-  id: string;
-  test_case_number: string;
-  test_case_name: string;
-  execution_status: string;
+/** The test case fields shown above the screenshot (with its results status). */
+export interface PreviewTestCase extends ResultTestCase {
   test_priority: string | null;
   test_condition: string | null;
   expected_result: string | null;
@@ -257,6 +254,19 @@ function PreviewInner({
     ? observations.filter((o) => o.screenshot_id === slide.shot!.id)
     : [];
   const hereOpen = onThisSlide.filter((o) => o.status === "Open").length;
+  const shotCountByNorm = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const g of everyGroup) m.set(normalizeDigits(g.testCaseNumber), g.screenshots.length);
+    return m;
+  }, [everyGroup]);
+  // Signed-off test cases: their observations are read-only.
+  const signedOffByNorm = useMemo(() => {
+    const m = new Map<string, { by: string | null; at: string }>();
+    for (const t of tcDetails)
+      if (t.signed_off_at)
+        m.set(normalizeDigits(t.test_case_number), { by: t.signed_off_by, at: t.signed_off_at });
+    return m;
+  }, [tcDetails]);
   const totalOpen = observations.filter((o) => o.status === "Open").length;
 
   // ── View state ──
@@ -506,6 +516,8 @@ function PreviewInner({
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    // The sign-off confirmation has the keyboard while it is open.
+    if (e.target instanceof Element && e.target.closest('[role="alertdialog"]')) return;
     if (isTypingTarget(e.target)) {
       if (e.key === "Escape") (e.target as HTMLElement).blur();
       return;
@@ -690,7 +702,6 @@ function PreviewInner({
           <div className="flex items-center gap-3">
             <span className="font-semibold">TC{tc.test_case_number}</span>
             <span className="max-w-[24rem] truncate font-medium">{tc.test_case_name}</span>
-            {details && <ExecBadge status={details.execution_status} />}
             {details?.test_priority && (
               <span className="text-slate-400">Priority: {details.test_priority}</span>
             )}
@@ -702,6 +713,19 @@ function PreviewInner({
                 </>
               )}
             </span>
+            {details && (
+              <div className="shrink-0">
+                <TcResultControls
+                  tone="dark"
+                  tc={details}
+                  openObservationCount={openByTc.get(tc.norm) ?? 0}
+                  screenshotCount={shotCountByNorm.get(tc.norm) ?? 0}
+                  canSubmit={permissions.canSubmit}
+                  canSignOff={permissions.canSignOff}
+                  onChanged={onChanged}
+                />
+              </div>
+            )}
             {details && (
               <button
                 type="button"
@@ -975,6 +999,7 @@ function PreviewInner({
             status={observationsStatus}
             onRetry={onRetryObservations}
             focusId={focusObservationId}
+            signedOffByNorm={signedOffByNorm}
             pinned={pinned}
             onTogglePin={() => setPinned((v) => !v)}
             width={shownPanelW}
@@ -1051,20 +1076,6 @@ function DarkBtn({
     >
       {children}
     </button>
-  );
-}
-
-function ExecBadge({ status }: { status: string }) {
-  const tone =
-    status === "Tested"
-      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-      : status === "Defect Raised"
-        ? "bg-red-500/15 text-red-300 border-red-500/30"
-        : "bg-white/5 text-slate-300 border-white/15";
-  return (
-    <span className={cn("shrink-0 rounded-full border px-2 py-px text-[11px] font-medium", tone)}>
-      {status}
-    </span>
   );
 }
 

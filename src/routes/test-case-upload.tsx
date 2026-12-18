@@ -186,6 +186,7 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                   <TableHead>Current Status</TableHead>
                   <TableHead>Test Case Status</TableHead>
                   <TableHead>Tested</TableHead>
+                  <TableHead>UAT Sign-off</TableHead>
                   <TableHead>Screenshots</TableHead>
                   <TableHead>Open Observations</TableHead>
                   <TableHead>Uploaded By</TableHead>
@@ -227,6 +228,12 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground">
                         {testedPct(c.testedCount, c.testCaseCount)}
+                      </TableCell>
+                      <TableCell
+                        className="tabular-nums text-muted-foreground"
+                        data-testid="bucket-uat-signoff"
+                      >
+                        {testedPct(c.signedOffCount, c.testCaseCount)}
                       </TableCell>
                       <TableCell className="tabular-nums text-muted-foreground">
                         {c.screenshotCount}
@@ -288,7 +295,7 @@ function TestCaseUploadView({ isAdmin }: { isAdmin: boolean }) {
                 {filtered.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={isAdmin ? 13 : 12}
+                      colSpan={isAdmin ? 14 : 13}
                       className="text-center py-12 text-muted-foreground"
                     >
                       {isAdmin

@@ -29,7 +29,8 @@ import {
 } from "@/lib/gate.functions";
 import { canApproveTestCases } from "@/lib/roles";
 import { releaseTesterIfDone } from "@/lib/tester-release";
-import { openObservationCounts } from "@/lib/observations.functions";
+import { loadCr, openObservationCounts, permissionsFor } from "@/lib/observations.functions";
+import { normalizeDigits } from "@/lib/test-result-screenshots.functions";
 import { assertFeatureEnabled } from "@/lib/release-config";
 import { assertFileSizeOk, assertPayloadSizeOk, assertRowCountOk } from "@/lib/upload-limits";
 import { text, optionalText, validated } from "@/lib/validation";
@@ -66,15 +67,19 @@ export const getTestCaseCompletionByCr = createServerFn({ method: "GET" }).handl
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: testCases, error } = await supabaseAdmin
     .from("test_cases")
-    .select("cr_number, execution_status");
+    .select("cr_number, execution_status, signed_off_at");
   if (error) throw new Error(error.message);
 
   const countByCr = new Map<string, number>();
   const testedCountByCr = new Map<string, number>();
+  const signedOffCountByCr = new Map<string, number>();
   for (const t of testCases ?? []) {
     countByCr.set(t.cr_number, (countByCr.get(t.cr_number) ?? 0) + 1);
     if (t.execution_status === "Tested") {
       testedCountByCr.set(t.cr_number, (testedCountByCr.get(t.cr_number) ?? 0) + 1);
+    }
+    if (t.signed_off_at) {
+      signedOffCountByCr.set(t.cr_number, (signedOffCountByCr.get(t.cr_number) ?? 0) + 1);
     }
   }
 
@@ -82,6 +87,8 @@ export const getTestCaseCompletionByCr = createServerFn({ method: "GET" }).handl
     cr_number: crNumber,
     testCaseCount: total,
     testedCount: testedCountByCr.get(crNumber) ?? 0,
+    /** UAT sign-off: test cases whose results the BA / Business User signed off. */
+    signedOffCount: signedOffCountByCr.get(crNumber) ?? 0,
   }));
 });
 
@@ -104,7 +111,7 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
     supabaseAdmin
       .from("test_cases")
       .select(
-        "cr_number, status, execution_status, uploaded_date, uploaded_by, approved_by, needs_retest",
+        "cr_number, status, execution_status, uploaded_date, uploaded_by, approved_by, needs_retest, signed_off_at",
       ),
   ]);
   if (crErr) throw new Error(crErr.message);
@@ -127,6 +134,7 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
   const statusByCr = new Map<string, string>();
   const countByCr = new Map<string, number>();
   const testedCountByCr = new Map<string, number>();
+  const signedOffCountByCr = new Map<string, number>();
   const lastUploadByCr = new Map<string, string>();
   const uploadedByCr = new Map<string, string>();
   const approvedByCr = new Map<string, string | null>();
@@ -136,6 +144,9 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
     countByCr.set(t.cr_number, (countByCr.get(t.cr_number) ?? 0) + 1);
     if (t.execution_status === "Tested") {
       testedCountByCr.set(t.cr_number, (testedCountByCr.get(t.cr_number) ?? 0) + 1);
+    }
+    if (t.signed_off_at) {
+      signedOffCountByCr.set(t.cr_number, (signedOffCountByCr.get(t.cr_number) ?? 0) + 1);
     }
     const prev = lastUploadByCr.get(t.cr_number);
     if (!prev || t.uploaded_date > prev) {
@@ -151,6 +162,7 @@ export const listAllCrsForTesting = createServerFn({ method: "GET" }).handler(as
     testCaseStatus: statusByCr.get(cr.cr_number) ?? "Pending",
     testCaseCount: countByCr.get(cr.cr_number) ?? 0,
     testedCount: testedCountByCr.get(cr.cr_number) ?? 0,
+    signedOffCount: signedOffCountByCr.get(cr.cr_number) ?? 0,
     lastUploadedDate: lastUploadByCr.get(cr.cr_number) ?? null,
     uploadedBy: uploadedByCr.get(cr.cr_number) ?? null,
     approvedBy: approvedByCr.get(cr.cr_number) ?? null,
@@ -319,7 +331,7 @@ export const updateExecutionStatus = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: row, error: fetchErr } = await supabaseAdmin
       .from("test_cases")
-      .select("status, cr_number")
+      .select("status, cr_number, test_case_number, signed_off_at")
       .eq("id", data.testCaseId)
       .maybeSingle();
     if (fetchErr) throw new Error(fetchErr.message);
@@ -327,7 +339,13 @@ export const updateExecutionStatus = createServerFn({ method: "POST" })
     if (row.status !== "Approved") {
       throw new Error("Execution status can only be set once the CR's test cases are Approved");
     }
+    if (row.signed_off_at) {
+      throw new Error(`TC${row.test_case_number} is signed off: its result can't be changed`);
+    }
     await assertAssignedTesterForCr(supabaseAdmin, row.cr_number, userName, false);
+    // "Tested" here means the same as Submit for evaluation on Test Results.
+    const tested = data.executionStatus === "Tested";
+    if (tested) await assertHasScreenshot(supabaseAdmin, row.cr_number, row.test_case_number);
 
     const { error } = await supabaseAdmin
       .from("test_cases")
@@ -338,13 +356,166 @@ export const updateExecutionStatus = createServerFn({ method: "POST" })
         // set when a defect import found the previously-referenced defect
         // had closed.
         needs_retest: false,
+        submitted_for_evaluation_at: tested ? new Date().toISOString() : null,
+        submitted_for_evaluation_by: tested ? userName : null,
       } as never)
-      .eq("id", data.testCaseId);
+      .eq("id", data.testCaseId)
+      .is("signed_off_at", null);
     if (error) throw new Error(error.message);
 
     await releaseTesterIfDone(supabaseAdmin, row.cr_number);
 
     return { ok: true as const };
+  });
+
+// ── Test results: submit for evaluation, then sign-off ──────────────────
+//
+// Once the CR's test case list is Approved and the Tester has uploaded
+// screenshots for a test case, the Tester submits that test case's
+// results for evaluation: it counts as Tested (the Tested count and
+// Testing % everywhere). The CR's BA, or a Business User of its
+// application, then signs the results off — one of them is enough — but
+// only when none of the test case's observations is still open. A
+// sign-off can't be undone: the database keeps a signed-off test case,
+// its screenshots and observations as they are, and keeps the CR's
+// uat_signoff_percentage (signed off ÷ all test cases) up to date
+// (20261218000000_test_result_sign_off.sql). BAs can raise observations
+// at any time before the sign-off, also before the Tester submits.
+
+async function assertHasScreenshot(
+  supabaseAdmin: SupabaseClient<Database>,
+  crNumber: string,
+  testCaseNumber: string,
+): Promise<void> {
+  const { data, error } = await supabaseAdmin
+    .from("test_result_screenshots")
+    .select("id")
+    .eq("cr_number", crNumber)
+    .eq("test_case_number_normalized", normalizeDigits(testCaseNumber))
+    .limit(1);
+  if (error) throw new Error(error.message);
+  if (!data || data.length === 0) {
+    throw new Error(
+      `Upload at least one screenshot for TC${testCaseNumber} before submitting it for evaluation`,
+    );
+  }
+}
+
+async function loadTestCaseForResults(supabaseAdmin: SupabaseClient<Database>, testCaseId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("test_cases")
+    .select(
+      "id, cr_number, test_case_number, status, execution_status, submitted_for_evaluation_at, signed_off_at, signed_off_by",
+    )
+    .eq("id", testCaseId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Test case not found");
+  return data;
+}
+
+// The CR's assigned Tester only (no Admin bypass, like
+// updateExecutionStatus).
+export const submitForEvaluation = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ testCaseId: text })))
+  .handler(async ({ data }) => {
+    assertFeatureEnabled("testing");
+    const { userName, role } = await requireSessionUser();
+    if (role !== "Tester") {
+      throw new Error("Forbidden: only the CR's Tester can submit results for evaluation");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const tc = await loadTestCaseForResults(supabaseAdmin, data.testCaseId);
+    await assertAssignedTesterForCr(supabaseAdmin, tc.cr_number, userName, false);
+    if (tc.status !== "Approved") {
+      throw new Error("The CR's test case list must be approved before results can be submitted");
+    }
+    if (tc.signed_off_at) throw new Error(`TC${tc.test_case_number} is already signed off`);
+    if (tc.execution_status === "Tested" && tc.submitted_for_evaluation_at) {
+      throw new Error(`TC${tc.test_case_number} is already submitted for evaluation`);
+    }
+    await assertHasScreenshot(supabaseAdmin, tc.cr_number, tc.test_case_number);
+
+    const { data: updated, error } = await supabaseAdmin
+      .from("test_cases")
+      .update({
+        execution_status: "Tested",
+        defect_id: null,
+        needs_retest: false,
+        submitted_for_evaluation_at: new Date().toISOString(),
+        submitted_for_evaluation_by: userName,
+      } as never)
+      .eq("id", tc.id)
+      .is("signed_off_at", null)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!updated || updated.length === 0) {
+      throw new Error("Someone else just changed this test case. Refresh and try again.");
+    }
+    await releaseTesterIfDone(supabaseAdmin, tc.cr_number);
+    return { ok: true as const };
+  });
+
+// The CR's BA, or a Business User of its application. Irreversible.
+export const signOffTestCase = createServerFn({ method: "POST" })
+  .validator(validated(z.object({ testCaseId: text })))
+  .handler(async ({ data }) => {
+    assertFeatureEnabled("testing");
+    const session = await requireSessionUser();
+    assertCanViewTestResults(session);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const tc = await loadTestCaseForResults(supabaseAdmin, data.testCaseId);
+    await assertCanSeeCrTestResults(supabaseAdmin, tc.cr_number, session);
+    const cr = await loadCr(supabaseAdmin, tc.cr_number);
+    if (!permissionsFor(session, cr).canSignOff) {
+      throw new Error(
+        "Forbidden: only the CR's BA or a Business User of its application can sign off test results",
+      );
+    }
+    const label = `TC${tc.test_case_number}`;
+    if (tc.signed_off_at) {
+      throw new Error(
+        `${label} is already signed off${tc.signed_off_by ? ` by ${tc.signed_off_by}` : ""}`,
+      );
+    }
+    if (tc.execution_status !== "Tested") {
+      throw new Error(`${label} hasn't been submitted for evaluation yet`);
+    }
+    const { data: open, error: openErr } = await supabaseAdmin
+      .from("test_result_observations")
+      .select("id")
+      .eq("cr_number", tc.cr_number)
+      .eq("test_case_number_normalized", normalizeDigits(tc.test_case_number))
+      .eq("status", "Open");
+    if (openErr) throw new Error(openErr.message);
+    const openCount = open?.length ?? 0;
+    if (openCount > 0) {
+      throw new Error(
+        `Close the ${openCount} open observation${openCount === 1 ? "" : "s"} on ${label} before signing it off`,
+      );
+    }
+
+    const { data: updated, error } = await supabaseAdmin
+      .from("test_cases")
+      .update({
+        signed_off_at: new Date().toISOString(),
+        signed_off_by: session.userName,
+        signed_off_by_role: session.role ?? "Admin",
+      } as never)
+      .eq("id", tc.id)
+      .eq("execution_status", "Tested")
+      .is("signed_off_at", null)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!updated || updated.length === 0) {
+      throw new Error("Someone else just changed this test case. Refresh and try again.");
+    }
+    const { data: crRow } = await supabaseAdmin
+      .from("crs")
+      .select("uat_signoff_percentage")
+      .eq("cr_number", tc.cr_number)
+      .maybeSingle();
+    return { ok: true as const, uatSignoffPercentage: crRow?.uat_signoff_percentage ?? null };
   });
 
 // Approver (BA/ITPM, or application SPOC, flagged is_test_case_approver)

@@ -9,7 +9,12 @@
 //   - Remark:        the above, plus the CR's assigned Tester and its ITPM.
 //   - Close/Reopen:  the CR's BA, or a Business User of its application,
 //                    always with a remark.
+//   - Sign off a test case's results (test-cases.functions.ts): the same
+//     people as Close; submitting results for evaluation: the CR's Tester.
 //   - PMO and Admin: read-only.
+//   - Once a test case is signed off, nothing on it changes any more: no
+//     new observation, remark, reopening or screenshot (the database
+//     refuses these too: 20261218000000_test_result_sign_off.sql).
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
@@ -39,7 +44,8 @@ type CrForObservations = {
   tester: string | null;
 };
 
-export type ObservationRemark = Database["public"]["Tables"]["test_result_observation_remarks"]["Row"];
+export type ObservationRemark =
+  Database["public"]["Tables"]["test_result_observation_remarks"]["Row"];
 export type Observation = Database["public"]["Tables"]["test_result_observations"]["Row"] & {
   remarks: ObservationRemark[];
 };
@@ -48,9 +54,13 @@ export type ObservationPermissions = {
   canRaise: boolean;
   canRemark: boolean;
   canClose: boolean;
+  /** Sign off a submitted test case's results (BA / Business User). */
+  canSignOff: boolean;
+  /** Submit a test case's results for evaluation (the CR's Tester). */
+  canSubmit: boolean;
 };
 
-function permissionsFor(session: Session, cr: CrForObservations): ObservationPermissions {
+export function permissionsFor(session: Session, cr: CrForObservations): ObservationPermissions {
   const role: StaffRole | null = session.role;
   const isCrBa = role === "BA" && !!cr.ba && cr.ba === session.userName;
   const isAppBusinessUser =
@@ -64,10 +74,37 @@ function permissionsFor(session: Session, cr: CrForObservations): ObservationPer
     canRaise: owner,
     canRemark: owner || isCrTester || isCrItpm,
     canClose: owner,
+    canSignOff: owner,
+    canSubmit: isCrTester,
   };
 }
 
-async function loadCr(
+/** The test case of this CR whose number has these digits, if it is signed off. */
+export async function signedOffTestCase(
+  supabaseAdmin: SupabaseClient<Database>,
+  crNumber: string,
+  tcNormalized: string,
+): Promise<{ test_case_number: string; signed_off_by: string | null } | null> {
+  const { data, error } = await supabaseAdmin
+    .from("test_cases")
+    .select("test_case_number, signed_off_at, signed_off_by")
+    .eq("cr_number", crNumber)
+    .not("signed_off_at", "is", null);
+  if (error) throw new Error(error.message);
+  return (data ?? []).find((t) => normalizeDigits(t.test_case_number) === tcNormalized) ?? null;
+}
+
+async function assertNotSignedOff(
+  supabaseAdmin: SupabaseClient<Database>,
+  crNumber: string,
+  tcNormalized: string,
+  what: string,
+) {
+  const tc = await signedOffTestCase(supabaseAdmin, crNumber, tcNormalized);
+  if (tc) throw new Error(`TC${tc.test_case_number} is signed off: ${what}`);
+}
+
+export async function loadCr(
   supabaseAdmin: SupabaseClient<Database>,
   crNumber: string,
 ): Promise<CrForObservations> {
@@ -217,7 +254,9 @@ export const raiseObservation = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { session, cr, supabaseAdmin, perms } = await sessionAndCr(data.crNumber);
     if (!perms.canRaise) {
-      throw new Error("Forbidden: only the CR's BA or a Business User of its application can raise observations");
+      throw new Error(
+        "Forbidden: only the CR's BA or a Business User of its application can raise observations",
+      );
     }
     const { data: tc, error: tcErr } = await supabaseAdmin
       .from("test_cases")
@@ -228,6 +267,12 @@ export const raiseObservation = createServerFn({ method: "POST" })
     if (tcErr) throw new Error(tcErr.message);
     if (!tc) throw new Error("Test case not found for this CR");
     const tcNormalized = normalizeDigits(tc.test_case_number);
+    await assertNotSignedOff(
+      supabaseAdmin,
+      data.crNumber,
+      tcNormalized,
+      "no more observations can be added.",
+    );
     const screenshotId = data.screenshotId?.trim() || null;
     if (screenshotId) {
       await assertScreenshotBelongs(supabaseAdmin, screenshotId, data.crNumber, tcNormalized);
@@ -265,9 +310,7 @@ export const raiseObservation = createServerFn({ method: "POST" })
 
 export const addObservationRemark = createServerFn({ method: "POST" })
   .validator(
-    validated(
-      z.object({ observationId: text, remark: remarkText, screenshotId: optionalText }),
-    ),
+    validated(z.object({ observationId: text, remark: remarkText, screenshotId: optionalText })),
   )
   .handler(async ({ data }) => {
     assertFeatureEnabled("testing");
@@ -278,7 +321,14 @@ export const addObservationRemark = createServerFn({ method: "POST" })
     if (!perms.canRemark) {
       throw new Error("Forbidden: you can't add remarks on this CR's observations");
     }
-    if (obs.status !== "Open") throw new Error("This observation is closed. Reopen it to add remarks.");
+    await assertNotSignedOff(
+      supabaseAdmin,
+      obs.cr_number,
+      obs.test_case_number_normalized,
+      "no more remarks can be added.",
+    );
+    if (obs.status !== "Open")
+      throw new Error("This observation is closed. Reopen it to add remarks.");
     const screenshotId = data.screenshotId?.trim() || null;
     if (screenshotId) {
       await assertScreenshotBelongs(
@@ -322,11 +372,19 @@ export const setObservationStatus = createServerFn({ method: "POST" })
     const obs = await loadObservation(db, data.observationId);
     const { session, cr, supabaseAdmin, perms } = await sessionAndCr(obs.cr_number);
     if (!perms.canClose) {
-      throw new Error("Forbidden: only the CR's BA or a Business User of its application can close or reopen observations");
+      throw new Error(
+        "Forbidden: only the CR's BA or a Business User of its application can close or reopen observations",
+      );
     }
     if (obs.status === data.status) {
       throw new Error(`This observation is already ${data.status === "Open" ? "open" : "closed"}`);
     }
+    await assertNotSignedOff(
+      supabaseAdmin,
+      obs.cr_number,
+      obs.test_case_number_normalized,
+      "its observations can't be reopened.",
+    );
     const closing = data.status === "Closed";
     // Guarded on the current status so two people closing at once can't
     // both write a closing remark.

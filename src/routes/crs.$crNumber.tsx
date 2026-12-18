@@ -76,6 +76,8 @@ function CrDetails() {
 
   const testCaseRows = testCases.data ?? [];
   const testedCount = testCaseRows.filter((t) => t.execution_status === "Tested").length;
+  // UAT sign-off: test cases whose results the BA / Business User signed off.
+  const signedOffCount = testCaseRows.filter((t) => t.signed_off_at).length;
   // All current rows for a CR come from the same upload batch (a re-upload
   // replaces the full set — see test-cases.functions.ts) — the most
   // recently uploaded row's uploaded_by is the tester of record.
@@ -174,6 +176,17 @@ function CrDetails() {
                     ) : (
                       <span className="text-muted-foreground italic">No test cases uploaded</span>
                     )}
+                  </dd>
+                </div>
+              )}
+              {FEATURES.testing && testCaseRows.length > 0 && (
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-muted-foreground">
+                    UAT Sign-off
+                  </dt>
+                  <dd className="mt-0.5 tabular-nums" data-testid="cr-uat-signoff">
+                    {signedOffCount}/{testCaseRows.length} (
+                    {Math.round((signedOffCount / testCaseRows.length) * 100)}%)
                   </dd>
                 </div>
               )}

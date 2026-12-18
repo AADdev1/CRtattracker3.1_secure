@@ -121,7 +121,8 @@ function TestCaseReviewPage() {
   const rows = data.data?.rows ?? [];
   const header = data.data?.header;
   const status = rows[0]?.status ?? "Pending";
-  const canAct = canApproveTestCases({ isAdmin, role, isTestCaseApprover }) && status === "Submitted";
+  const canAct =
+    canApproveTestCases({ isAdmin, role, isTestCaseApprover }) && status === "Submitted";
   // Deliberately no isAdmin bypass — only the Tester role can update
   // execution status, matching the server-side check.
   const canEditExecution = role === "Tester" && status === "Approved";
@@ -130,6 +131,12 @@ function TestCaseReviewPage() {
     rows.length === 0
       ? "—"
       : `${testedCount}/${rows.length} (${Math.round((testedCount / rows.length) * 100)}%)`;
+  // UAT sign-off: test cases whose results the BA / Business User signed off.
+  const signedOffCount = rows.filter((r) => r.signed_off_at).length;
+  const uatPct =
+    rows.length === 0
+      ? "—"
+      : `${signedOffCount}/${rows.length} (${Math.round((signedOffCount / rows.length) * 100)}%)`;
 
   const saveComment = useMutation({
     mutationFn: (v: { testCaseId: string; comment: string | null }) =>
@@ -152,7 +159,15 @@ function TestCaseReviewPage() {
         return next;
       });
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)),
+    onError: (e: unknown, v) => {
+      toast.error(e instanceof Error ? e.message : String(e));
+      // Back to the saved value (e.g. "Tested" needs a screenshot first).
+      setDraftExecutionStatus((prev) => {
+        const next = { ...prev };
+        delete next[v.testCaseId];
+        return next;
+      });
+    },
   });
 
   const approve = useMutation({
@@ -262,6 +277,12 @@ function TestCaseReviewPage() {
               <div className="font-medium tabular-nums">{testedPct}</div>
             </div>
             <div>
+              <div className="text-muted-foreground">UAT Sign-off</div>
+              <div className="font-medium tabular-nums" data-testid="review-uat-signoff">
+                {uatPct}
+              </div>
+            </div>
+            <div>
               <div className="text-muted-foreground">Uploaded By</div>
               <div className="font-medium">
                 {rows[0] ? `${rows[0].uploaded_by} · ${fmt(rows[0].uploaded_date)}` : "—"}
@@ -292,6 +313,7 @@ function TestCaseReviewPage() {
                   <TableHead className="w-64">Approver Comments</TableHead>
                   <TableHead className="w-40">Execution Status</TableHead>
                   <TableHead className="w-40">Defect ID</TableHead>
+                  <TableHead className="w-44">Results sign-off</TableHead>
                   <TableHead className="w-32">Screenshots</TableHead>
                 </TableRow>
               </TableHeader>
@@ -341,7 +363,8 @@ function TestCaseReviewPage() {
                     <TableCell>
                       {(() => {
                         const executionStatus = draftExecutionStatus[r.id] ?? r.execution_status;
-                        if (!canEditExecution) {
+                        // A signed-off result can't change any more.
+                        if (!canEditExecution || r.signed_off_at) {
                           return (
                             <Badge variant={executionBadgeVariant(executionStatus)}>
                               {executionStatus}
@@ -408,6 +431,24 @@ function TestCaseReviewPage() {
                         (r.defect_id ?? "—")
                       )}
                     </TableCell>
+                    <TableCell className="text-xs" data-testid="review-signoff-cell">
+                      {r.signed_off_at ? (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                          Signed off · {r.signed_off_by}
+                          {r.signed_off_by_role ? ` (${r.signed_off_by_role})` : ""} ·{" "}
+                          {fmt(r.signed_off_at)}
+                        </span>
+                      ) : r.execution_status === "Tested" ? (
+                        <span className="text-sky-700 dark:text-sky-300">
+                          Submitted for evaluation
+                          {r.submitted_for_evaluation_by
+                            ? ` · ${r.submitted_for_evaluation_by} · ${fmt(r.submitted_for_evaluation_at)}`
+                            : ""}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <Link
@@ -417,7 +458,7 @@ function TestCaseReviewPage() {
                         >
                           View
                         </Link>
-                        {canUploadScreenshots && r.status === "Approved" && (
+                        {canUploadScreenshots && r.status === "Approved" && !r.signed_off_at && (
                           <label className="cursor-pointer">
                             <input
                               type="file"
@@ -442,7 +483,7 @@ function TestCaseReviewPage() {
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={11} className="text-center py-12 text-muted-foreground">
                       No test cases uploaded yet.
                     </TableCell>
                   </TableRow>
