@@ -19,6 +19,17 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSessionUser } from "@/lib/gate.functions";
 import { text, optionalText, validated } from "@/lib/validation";
+import { hasGoneLive } from "@/lib/cr-active";
+
+// A CR that has gone live (see hasGoneLive) is past testing: it isn't in
+// the tester pool and can't be given a tester.
+function assertNotLive(cr: { workflow_status: string | null }, crNumber: string) {
+  if (hasGoneLive(cr.workflow_status)) {
+    throw new Error(
+      `${crNumber} has already gone live (${cr.workflow_status}) — it doesn't need a tester`,
+    );
+  }
+}
 
 const ALLOCATION_COLUMNS = "cr_number, title, application, severity, workflow_status, ba, itpm";
 
@@ -85,9 +96,7 @@ export const listStaffByRole = createServerFn({ method: "GET" }).handler(async (
 // Admin/PMO only — assign, reassign, or clear (userName: null) either
 // field on any CR.
 export const assignCrField = createServerFn({ method: "POST" })
-  .validator(
-    validated(z.object({ crNumber: text, field: text, userName: optionalText })),
-  )
+  .validator(validated(z.object({ crNumber: text, field: text, userName: optionalText })))
   .handler(async ({ data }) => {
     const { isAdmin, role } = await requireSessionUser();
     if (!isAdmin && role !== "PMO") throw new Error("Forbidden");
@@ -154,7 +163,7 @@ export const claimCr = createServerFn({ method: "POST" })
 // (test-cases.functions.ts) once every one of the CR's test cases has a
 // final execution outcome. Dropped CRs are excluded, same "NULL counts as
 // not dropped" convention used throughout (e.g. cr-planner.functions.ts's
-// listActiveCrsForPlanner). ITPM/PMO only see (and, in assignTester below,
+// listActiveCrsForPlanner), and so are CRs that have gone live (hasGoneLive). ITPM/PMO only see (and, in assignTester below,
 // can only assign) CRs whose application is in their own spoc_applications;
 // Admin sees every one, unscoped.
 export const listCrsNeedingTester = createServerFn({ method: "GET" }).handler(async () => {
@@ -174,8 +183,10 @@ export const listCrsNeedingTester = createServerFn({ method: "GET" }).handler(as
     .order("cr_number");
   if (error) throw new Error(error.message);
 
-  if (isAdmin) return data;
-  return (data ?? []).filter((c) => !!c.application && spocApplications.includes(c.application));
+  // Live CRs are past testing — nobody needs to pick them up.
+  const pool = (data ?? []).filter((c) => !hasGoneLive(c.workflow_status));
+  if (isAdmin) return pool;
+  return pool.filter((c) => !!c.application && spocApplications.includes(c.application));
 });
 
 // ITPM/PMO/Admin only — populates the tester-assignment dropdown. Returns
@@ -208,20 +219,20 @@ export const assignTester = createServerFn({ method: "POST" })
     if (!isAdmin && role !== "PMO" && role !== "ITPM") throw new Error("Forbidden");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    if (!isAdmin) {
-      const { data: cr, error: fetchErr } = await supabaseAdmin
-        .from("crs")
-        .select("application")
-        .eq("cr_number", data.crNumber)
-        .maybeSingle();
-      if (fetchErr) throw new Error(fetchErr.message);
-      if (!cr) throw new Error("CR not found");
-      if (!cr.application || !spocApplications.includes(cr.application)) {
-        throw new Error(
-          `Forbidden: you're not the SPOC for ${cr.application ?? "this CR's"} application`,
-        );
-      }
+    const { data: cr, error: fetchErr } = await supabaseAdmin
+      .from("crs")
+      .select("application, workflow_status")
+      .eq("cr_number", data.crNumber)
+      .maybeSingle();
+    if (fetchErr) throw new Error(fetchErr.message);
+    if (!cr) throw new Error("CR not found");
+    if (!isAdmin && (!cr.application || !spocApplications.includes(cr.application))) {
+      throw new Error(
+        `Forbidden: you're not the SPOC for ${cr.application ?? "this CR's"} application`,
+      );
     }
+    // Clearing the tester (null) is still fine on a live CR.
+    if (data.testerUserName) assertNotLive(cr, data.crNumber);
 
     const { error } = await supabaseAdmin
       .from("crs")
@@ -244,12 +255,13 @@ export const claimCrForTesting = createServerFn({ method: "POST" })
 
     const { data: cr, error: fetchErr } = await supabaseAdmin
       .from("crs")
-      .select("application, is_dropped")
+      .select("application, is_dropped, workflow_status")
       .eq("cr_number", data.crNumber)
       .maybeSingle();
     if (fetchErr) throw new Error(fetchErr.message);
     if (!cr) throw new Error("CR not found");
     if (cr.is_dropped) throw new Error("This CR is dropped");
+    assertNotLive(cr, data.crNumber);
     if (!cr.application || !spocApplications.includes(cr.application)) {
       throw new Error(
         `Forbidden: ${cr.application ?? "this CR's application"} is not one of your applications`,

@@ -5,10 +5,19 @@ import { AppShell, PageBody, PageHeader } from "@/components/app-shell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
 import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
 import { useAppUser } from "@/lib/app-user";
@@ -93,7 +102,7 @@ function TesterClaimView() {
     <AppShell>
       <PageHeader
         title="CR Allocation"
-        description="CRs of your applications with no tester yet. Claim one to move it into your testing bucket."
+        description="CRs of your applications with no tester yet (CRs that have already gone live aren't listed). Claim one to move it into your testing bucket."
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link to="/test-case-upload">My testing bucket</Link>
@@ -121,7 +130,9 @@ function TesterClaimView() {
                     <TableCell className="max-w-sm truncate">{c.title}</TableCell>
                     <TableCell>{c.application}</TableCell>
                     <TableCell>{c.severity}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{c.workflow_status}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {c.workflow_status}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button
                         size="sm"
@@ -136,7 +147,9 @@ function TesterClaimView() {
                 {rows.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
-                      {crs.isLoading ? "Loading…" : "No unclaimed CRs for your applications right now."}
+                      {crs.isLoading
+                        ? "Loading…"
+                        : "No unclaimed CRs for your applications right now."}
                     </TableCell>
                   </TableRow>
                 )}
@@ -149,7 +162,13 @@ function TesterClaimView() {
   );
 }
 
-function CrAllocationView({ isFullView, role }: { isFullView: boolean; role: "BA" | "ITPM" | "PMO" | null }) {
+function CrAllocationView({
+  isFullView,
+  role,
+}: {
+  isFullView: boolean;
+  role: "BA" | "ITPM" | "PMO" | null;
+}) {
   const qc = useQueryClient();
   // Tester assignment is ITPM/PMO/Admin — BA has no role in it. isFullView
   // already covers Admin + PMO, so this just adds ITPM alongside them.
@@ -248,20 +267,32 @@ function CrAllocationView({ isFullView, role }: { isFullView: boolean; role: "BA
                     <TableCell className="max-w-sm truncate">{c.title}</TableCell>
                     <TableCell>{c.application}</TableCell>
                     <TableCell>{c.severity}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{c.workflow_status}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {c.workflow_status}
+                    </TableCell>
                     {isFullView ? (
                       <>
                         <TableCell>
                           <Select
                             value={c.itpm ?? undefined}
                             onValueChange={(v) =>
-                              assign.mutate({ crNumber: c.cr_number, field: "itpm", userName: v === UNASSIGNED ? null : v })
+                              assign.mutate({
+                                crNumber: c.cr_number,
+                                field: "itpm",
+                                userName: v === UNASSIGNED ? null : v,
+                              })
                             }
                           >
-                            <SelectTrigger><SelectValue placeholder="— unassigned —" /></SelectTrigger>
+                            <SelectTrigger>
+                              <SelectValue placeholder="— unassigned —" />
+                            </SelectTrigger>
                             <SelectContent>
                               <SelectItem value={UNASSIGNED}>— Mark as unassigned —</SelectItem>
-                              {itpmOptions.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                              {itpmOptions.map((u) => (
+                                <SelectItem key={u} value={u}>
+                                  {u}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         </TableCell>
@@ -269,13 +300,23 @@ function CrAllocationView({ isFullView, role }: { isFullView: boolean; role: "BA
                           <Select
                             value={c.ba ?? undefined}
                             onValueChange={(v) =>
-                              assign.mutate({ crNumber: c.cr_number, field: "ba", userName: v === UNASSIGNED ? null : v })
+                              assign.mutate({
+                                crNumber: c.cr_number,
+                                field: "ba",
+                                userName: v === UNASSIGNED ? null : v,
+                              })
                             }
                           >
-                            <SelectTrigger><SelectValue placeholder="— unassigned —" /></SelectTrigger>
+                            <SelectTrigger>
+                              <SelectValue placeholder="— unassigned —" />
+                            </SelectTrigger>
                             <SelectContent>
                               <SelectItem value={UNASSIGNED}>— Mark as unassigned —</SelectItem>
-                              {baOptions.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                              {baOptions.map((u) => (
+                                <SelectItem key={u} value={u}>
+                                  {u}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         </TableCell>
@@ -295,8 +336,13 @@ function CrAllocationView({ isFullView, role }: { isFullView: boolean; role: "BA
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={isFullView ? 7 : 6} className="text-center py-12 text-muted-foreground">
-                      {isFullView ? "No CRs missing ITPM or BA." : "No unclaimed CRs for you right now."}
+                    <TableCell
+                      colSpan={isFullView ? 7 : 6}
+                      className="text-center py-12 text-muted-foreground"
+                    >
+                      {isFullView
+                        ? "No CRs missing ITPM or BA."
+                        : "No unclaimed CRs for you right now."}
                     </TableCell>
                   </TableRow>
                 )}
@@ -346,7 +392,8 @@ function TesterAssignmentCard() {
       <CardContent className="p-0">
         <div className="px-4 pt-4 text-sm font-medium">Assign Testers</div>
         <div className="px-4 pb-2 text-sm text-muted-foreground">
-          CRs with no tester assigned yet — pick a tester to move the CR into their bucket.
+          CRs with no tester assigned yet — pick a tester to move the CR into their bucket. CRs that
+          have already gone live aren't listed.
         </div>
         <Table>
           <TableHeader>
@@ -383,7 +430,9 @@ function TesterAssignmentCard() {
                   </TableCell>
                   <TableCell>
                     <Select
-                      onValueChange={(v) => assign.mutate({ crNumber: c.cr_number, testerUserName: v })}
+                      onValueChange={(v) =>
+                        assign.mutate({ crNumber: c.cr_number, testerUserName: v })
+                      }
                     >
                       <SelectTrigger>
                         <SelectValue

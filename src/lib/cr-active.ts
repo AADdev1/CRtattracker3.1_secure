@@ -12,3 +12,11 @@ export function isActiveCr(cr: {
 }): boolean {
   return cr.is_dropped !== true && !isFinishedStatus(cr.workflow_status);
 }
+
+// Gone live: 28 Deployed in Production (incl. the Tech Go variant), 29 Live
+// and Closed, or 30 Issue in Production — the statuses Deployment Planning
+// and CR Planner treat as terminal. Such a CR needs no tester any more.
+// Matched on the number, like isFinishedStatus, so both forms count.
+export function hasGoneLive(status: string | null | undefined): boolean {
+  return !!status && /^\s*(2[89]|30)[\s_]/.test(status);
+}
