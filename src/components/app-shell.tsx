@@ -230,10 +230,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       <aside
+        // Pinned to the window: scrolling the page doesn't move the menu.
+        // A menu taller than the window scrolls on its own (the nav below).
         className={cn(
-          "shrink-0 bg-sidebar text-sidebar-foreground flex flex-col transition-[width] duration-200",
+          "sticky top-0 h-dvh self-start shrink-0 bg-sidebar text-sidebar-foreground flex flex-col transition-[width] duration-200",
           collapsed ? "w-16" : "w-64",
         )}
+        data-testid="app-sidebar"
       >
         <div className="px-3 py-5 border-b border-sidebar-border flex items-center justify-between gap-2">
           {/* Clicking the name opens the account menu: theme and sign out. */}
@@ -293,7 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
           </Button>
         </div>
-        <nav className="flex-1 px-3 py-4 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:thin] px-3 py-4 space-y-1">
           {nav.map((item) => {
             // No role and not Admin = no legitimate use for any screen —
             // this must win over every other check below.
